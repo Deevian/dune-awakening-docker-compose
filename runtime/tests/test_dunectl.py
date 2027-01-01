@@ -1103,6 +1103,14 @@ class InstanceTests(unittest.TestCase):
         self.assertTrue(by[102]["parked"])
         self.assertNotIn(40, by)  # a stopped dungeon isn't listed
 
+    def test_hagga_basin_is_stoppable_once_not_always_running(self):
+        from dunectl import instances
+        warm = {r["partition"]: r for r in instances.build_rows(self.MOCK, self.FARM, {}, set(), ["Survival_1", "Overmap"])}
+        self.assertTrue(warm[1]["locked"])
+        cold = {r["partition"]: r for r in instances.build_rows(self.MOCK, self.FARM, {}, set(), ["Overmap"])}
+        self.assertFalse(cold[1]["locked"])
+        self.assertFalse(any(r["locked"] for r in cold.values()))
+
     def test_polar_sink_is_offered_even_stopped(self):
         from dunectl import instances
         polar = {"partition": "92", "map": "PolarCap_1", "dim": "0", "label": "", "players": "", "ready": "", "alive": ""}

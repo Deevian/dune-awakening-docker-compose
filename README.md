@@ -162,6 +162,11 @@ this project is updated: production on stopped maps just doesn't catch up.
 Map logs show `[offline-sim]` lines, e.g. `base 12345: catching up 3600 s`.
 Experimental: keep a backup. `offline_production = false` turns it off.
 
+With it on, Hagga Basin itself can run on demand (~5 GB less while nobody
+plays): take `Survival_1` out of `always_warm` and restart. It then stops when
+empty, can be stopped from the Instances page, and starts when someone logs in
+(a cold start takes a few minutes; the first login may time out - retry).
+
 ## Web panel
 
 `http://<server>:7809` (SERVER_PORT + 32), password `PANEL_PASSWORD`. Overview
