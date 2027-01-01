@@ -455,16 +455,11 @@ VALUES
   (32, 'CB_Story_OrbitalMonitor', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Arrakeen Spaceport'),
   (33, 'CB_Arrakis_Story_Paranoid_PrayerRoom', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Prayer Room'),
   (34, 'CB_Arrakis_Story_Glutton_DiningRoom', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Dining Room'),
-  (35, 'CB_Arrakis_Generic_Sietch_Room', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Sietch Room'),
+  (35, 'CB_Arrakis_Generic_Sietch_Room', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Sietch Room')
   -- 90-92 (event maps world-template.yaml may not list) are seeded after the
   -- template's own ids below, so Funcom's id wins once they list the map.
-  -- SH_FallenLight warm anchor. Funcom ships this map (GameTweaks
-  -- PlayerHardCap=80) but CubeCoders' AMP module never seeded it. We
-  -- always insert the row — costs nothing if the operator doesn't
-  -- DUNE_ENABLE_FALLEN_LIGHT, and removes a setup step if they do.
-  -- Id 130 is the base of multi-sietch-config.sh's FallenLight range
-  -- (warm = base-1, dims = base..base+9). See dune-multi-sietch wiki.
-  (130, 'SH_FallenLight', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Fallen Light')
+  -- SH_FallenLight (130) is seeded below with the event maps: Funcom's id wins
+  -- once their world-template.yaml lists it.
 ON CONFLICT (partition_id) DO NOTHING;
 SQL
 
@@ -501,7 +496,10 @@ TEMPLATE_PAIRS="$(template_partition_pairs "$BASE/server/scripts/setup/templates
 # panel lose track of it. Repair such rows: delete the reserved-id row so the
 # template id is seeded below — unless the world already references it
 # (buildings, players), which is reported instead of touched.
-EVENT_SEED="(90,'CB_Halloween_Event_Shipwreck_01','Wreck of the Hieronymus'),(91,'CB_Dungeon_TheFacility','The Facility'),(92,'PolarCap_1','Polar Sink')"
+# SH_FallenLight (130): Funcom ships the map (GameTweaks PlayerHardCap=80) but
+# their self-hosted template does not list it; 130 is the base of
+# multi-sietch-config.sh's Fallen Light range (warm 130, copies 131+).
+EVENT_SEED="(90,'CB_Halloween_Event_Shipwreck_01','Wreck of the Hieronymus'),(91,'CB_Dungeon_TheFacility','The Facility'),(92,'PolarCap_1','Polar Sink'),(130,'SH_FallenLight','Fallen Light')"
 if [ -n "$TEMPLATE_PAIRS" ]; then
   env -i HOME=/tmp LC_ALL=C $PG_RUN_ENV \
     "$PG_BIN/psql" -h 127.0.0.1 -p "$DUNE_PG_PORT" -U postgres -d dune -At -c "
@@ -547,7 +545,7 @@ env -i HOME=/tmp LC_ALL=C $PG_RUN_ENV \
     SELECT e.id, e.map, '{\"box\":{\"max_x\":1,\"max_y\":1,\"min_x\":0,\"min_y\":0},\"type\":\"box2d_array\"}'::jsonb, 0, false, e.label
     FROM (VALUES $EVENT_SEED) AS e(id, map, label)
     WHERE NOT EXISTS (SELECT 1 FROM dune.world_partition x WHERE x.map = e.map AND x.dimension_index = 0)
-    ON CONFLICT (partition_id) DO NOTHING;" >/dev/null 2>&1 || warn "world_partition: could not seed the event maps (90-92)"
+    ON CONFLICT (partition_id) DO NOTHING;" >/dev/null 2>&1 || warn "world_partition: could not seed the event maps (90-92, 130)"
 
 # --------------------------------------------------------------------------
 # 6b. Seed dimensional partitions for multi-Sietch travel destinations.

@@ -123,7 +123,9 @@ Each running map is a game server using ~5 GB of RAM. `[instances]` in
 | `deep_desert_dimensions` etc. | `0` | extra always-running copies players can pick |
 
 Everything else — the Deep Desert, Polar Sink, hubs, dungeons, story maps —
-starts when a player travels there. A cold start takes a few minutes, and the
+starts when a player travels there. **Fallen Light**, a hub the game ships but
+Funcom's self-hosted template leaves out, is added too (`fallen_light`, on by
+default; untested by Funcom for self-hosting — turn it off if it misbehaves). A cold start takes a few minutes, and the
 Director gives up on a travel request after 5, so the first traveller to a cold
 map may have to try again. The **Map budget** health check says whether your
 settings fit in memory.

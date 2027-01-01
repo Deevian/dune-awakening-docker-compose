@@ -55,7 +55,10 @@ always_warm = ["Survival_1", "Overmap"]
 deep_desert_dimensions = 0
 arrakeen_dimensions = 0
 harko_dimensions = 0
-fallen_light = false
+# Fallen Light: a hub the game ships but Funcom's self-hosted template leaves
+# out; this adds it (on demand, like the other hubs). Untested by Funcom for
+# self-hosting — turn it off if travel to it misbehaves.
+fallen_light = true
 fallen_light_dimensions = 0
 # Additional Hagga Basin sietches players can choose as home.
 extra_sietches = 0
