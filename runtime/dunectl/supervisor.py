@@ -195,6 +195,7 @@ class Supervisor:
                           + (["--fallen-light"] if self.cfg["instances"]["fallen_light"] else [])).returncode:
             say("patch_event_maps failed: event maps stay unreachable this boot", "WARN")
         self._stage("patch-world-template.sh")
+        self._offline_sim()
         for script in START_SCRIPTS:
             self._stage(script)
         self._reconcile_dimensions()
@@ -206,6 +207,26 @@ class Supervisor:
         say("READY — the battlegroup is up; the maps are loading (usually a few minutes). "
             "A 'Players can join' line follows when they can.")
         self.discord.send("start", "Server online", f"{self.sv['server_name']} is starting its maps.", "good")
+
+    def _offline_sim(self) -> None:
+        """Plan offline_sim.so for the installed game build, or turn it off. Never fatal."""
+        plan = os.path.join(self.base, "server", "state", "offline-sim.plan")
+        if not self.cfg["instances"]["offline_production"]:
+            if os.path.exists(plan):
+                os.remove(plan)
+                say("Offline production catch-up: off")
+            return
+        binary = os.path.join(self.base, "extracted", "game-server", "home", "dune", "server",
+                              "DuneSandbox", "Binaries", "Linux", "DuneSandboxServer-Linux-Shipping")
+        if not os.path.isfile(binary):
+            return
+        res = subprocess.run([sys.executable, os.path.join(self.scripts, "offline_sim_plan.py"), binary, plan],
+                             capture_output=True, text=True)
+        for line in (res.stdout + res.stderr).strip().splitlines():
+            say(line, "INFO" if res.returncode == 0 else "WARN")
+        if res.returncode != 0:
+            say("Offline production catch-up stays off for this game version: stopped maps do not "
+                "catch up (keep the maps you build on in always_warm)", "WARN")
 
     def _reconcile_dimensions(self) -> None:
         """Park map copies above the configured counts so they stay cold (see dims.py)."""

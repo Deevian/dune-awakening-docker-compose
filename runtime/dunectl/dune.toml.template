@@ -47,6 +47,12 @@ max_concurrent = 5
 auto_stop = "10m"
 # Maps that are always running.
 always_warm = ["Survival_1", "Overmap"]
+# When a map starts, run its bases forward for the time nobody simulated them:
+# generators burn fuel, windtraps fill, crafting queues finish (decay does not
+# advance) - the game's own single-player catch-up, which dedicated servers
+# leave out. Lets on-demand maps (Deep Desert, Polar Sink) stop without losing
+# production. Off = stock behaviour: production only moves while a map runs.
+offline_production = true
 # Extra copies ("dimensions") players can pick from. Each one is a full game
 # server (~5 GB of RAM) that runs all the time, and uses one dimension slot
 # from [ports]. 0 = only the main map, and no instance choice in game.

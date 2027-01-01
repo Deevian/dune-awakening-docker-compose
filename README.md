@@ -120,15 +120,42 @@ Each running map is a game server using ~5 GB of RAM. `[instances]` in
 | `always_warm` | `["Survival_1", "Overmap"]` | maps that never stop |
 | `max_concurrent` | `5` | most maps up at once (2 always on + 3 on demand; an empty one is stopped to make room) |
 | `auto_stop` | `"10m"` | how long an empty on-demand map stays up |
+| `offline_production` | `true` | a map that starts again catches its bases up: fuel burns, windtraps fill, crafting finishes |
 | `deep_desert_dimensions` etc. | `0` | extra always-running copies players can pick |
 
 Everything else — the Deep Desert, Polar Sink, hubs, dungeons, story maps —
-starts when a player travels there. **Fallen Light**, a hub the game ships but
+starts when a player travels there. Bases there don't lose production: the
+game's single-player offline catch-up, which dedicated servers leave out, is
+brought back (see **Offline production** below). **Fallen Light**, a hub the game ships but
 Funcom's self-hosted template leaves out, is added too (`fallen_light`, on by
 default; untested by Funcom for self-hosting — turn it off if it misbehaves). A cold start takes a few minutes, and the
 Director gives up on a travel request after 5, so the first traveller to a cold
 map may have to try again. The **Map budget** health check says whether your
 settings fit in memory.
+
+### Offline production
+
+Single-player runs a base forward when it loads, for the time nobody simulated
+it: generators burn fuel, windtraps fill, crafting queues finish (decay does
+not advance). The dedicated server has the same code but never runs it: it
+returns early on dedicated servers, and the Postgres backend's "last fuel
+update" save/load are empty stubs (single-player keeps that data in SQLite).
+
+`core/native/offline_sim.so` is loaded into every map server (`LD_PRELOAD`)
+and brings it back, without changing the game files:
+
+- saving and loading that data go to a table, `ptero_addons.offline_sim`;
+- the three dedicated-server checks (base loaded, fuel/water, crafting) are
+  skipped, in memory;
+- a base with no saved data yet is not simulated (its first save happens the
+  next time its fuel state changes).
+
+At each boot `offline_sim_plan.py` finds every location it touches *by
+meaning* in the installed build (and the library checks each byte again); if a
+game update changes that code, the console says so and maps run stock until
+this project is updated: production on stopped maps just doesn't catch up.
+Map logs show `[offline-sim]` lines, e.g. `base 12345: catching up 3600 s`.
+Experimental: keep a backup. `offline_production = false` turns it off.
 
 ## Web panel
 

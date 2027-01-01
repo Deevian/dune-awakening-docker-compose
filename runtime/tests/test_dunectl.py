@@ -421,6 +421,34 @@ class SupervisorPolicyTests(unittest.TestCase):
         sup._watch()
         self.assertEqual(sup.events, [])
 
+    def test_offline_sim_plan_off_or_unrecognised_leaves_no_plan(self):
+        sup, mod = self.make()
+        self.assertTrue(sup.cfg["instances"]["offline_production"])
+        with tempfile.TemporaryDirectory() as base:
+            sup.base, sup.scripts = base, SCRIPTS
+            binary = os.path.join(base, "extracted/game-server/home/dune/server/DuneSandbox/Binaries/Linux")
+            os.makedirs(binary)
+            os.makedirs(os.path.join(base, "server/state"))
+            with open(os.path.join(binary, "DuneSandboxServer-Linux-Shipping"), "wb") as fh:
+                fh.write(b"not an ELF file")
+            plan = os.path.join(base, "server/state/offline-sim.plan")
+            with open(plan, "w") as fh:
+                fh.write("stale\n")
+            said = []
+            orig = mod.say
+            mod.say = lambda msg, level="INFO": said.append((level, msg))
+            try:
+                sup._offline_sim()                      # unrecognised build: plan removed, warned
+                self.assertFalse(os.path.exists(plan))
+                self.assertTrue(any(lv == "WARN" and "stays off" in m for lv, m in said), said)
+                with open(plan, "w") as fh:
+                    fh.write("stale\n")
+                sup.cfg["instances"]["offline_production"] = False
+                sup._offline_sim()                      # switched off: plan removed
+                self.assertFalse(os.path.exists(plan))
+            finally:
+                mod.say = orig
+
     def test_critical_down_waits_for_grace_then_restarts(self):
         sup, mod = self.make()
         sup.svc.st["text-router"] = None

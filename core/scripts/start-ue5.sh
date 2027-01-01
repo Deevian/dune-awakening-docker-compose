@@ -111,6 +111,20 @@ if [ -s "$FLS_STUB_CA" ]; then
   log "  FLS redirection: -> http://127.0.0.1:$FLS_STUB_PORT/ (plaintext loopback)"
 fi
 
+# Offline base catch-up: offline_sim.so brings single-player's offline base
+# simulation to this dedicated server. The supervisor writes the plan for the
+# installed game build only when [instances] offline_production is on and the
+# build matches; no plan, no preload (see core/native/offline_sim.c).
+OFFLINE_SIM_ENV=()
+OFFLINE_SIM_SO=/opt/dune/lib/offline_sim.so
+if [ -s "$STATE/offline-sim.plan" ] && [ -f "$OFFLINE_SIM_SO" ]; then
+  OFFLINE_SIM_ENV=(
+    "LD_PRELOAD=$OFFLINE_SIM_SO"
+    "DUNE_OFFLINE_SIM_PLAN=$STATE/offline-sim.plan"
+    "DUNE_OFFLINE_SIM_PG=host=127.0.0.1 port=$DUNE_PG_PORT dbname=dune user=dune password=dune connect_timeout=5 application_name=offline-sim-$MAP"
+  )
+fi
+
 launch_bg "$INSTANCE_ID" "$LOGS/$INSTANCE_ID.log" -- env \
   HOME="$UE5_HOME" \
   POD_IP="$DUNE_BIND_IP" \
@@ -126,6 +140,7 @@ launch_bg "$INSTANCE_ID" "$LOGS/$INSTANCE_ID.log" -- env \
   RMQ_HTTP_TOKEN_AUTH_SECRET="$DUNE_RMQ_SEC" \
   TZ=Etc/UTC \
   "${FLS_ENV_OVERRIDES[@]}" \
+  "${OFFLINE_SIM_ENV[@]}" \
   "$SERVER_SH" "$MAP" \
     -log -unattended -stdout -FullStdOutLogOutput \
     -FarmRegion="$DUNE_REGION" \

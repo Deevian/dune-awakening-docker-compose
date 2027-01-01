@@ -20,6 +20,16 @@ RUN go mod download
 COPY core/mock-k8s/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/mock-k8s-go ./cmd/mock-k8s
 
+# ---- offline_sim.so: the game's offline base catch-up on dedicated map servers ----
+FROM debian:bookworm-slim AS native
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc libc6-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY core/native/offline_sim.c /src/
+RUN mkdir -p /out \
+ && gcc -O2 -Wall -Wextra -Werror -shared -fPIC -o /out/offline_sim.so /src/offline_sim.c -ldl -lpthread
+
 # ---- runtime ----
 FROM debian:bookworm-slim
 
@@ -34,12 +44,12 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # 32-bit libs run SteamCMD natively (/lib/ld-linux.so.2); patchelf re-points
 # Funcom's musl binaries at their own loader after every unpack; Python 3.11
-# runs the supervisor; tini is PID 1.
+# runs the supervisor; tini is PID 1; libpq5 is for offline_sim.so.
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         bash ca-certificates coreutils curl file gawk grep gzip iproute2 jq \
-        lib32gcc-s1 lib32stdc++6 openssl patchelf procps python3 sed tar tini tzdata util-linux \
+        lib32gcc-s1 lib32stdc++6 libpq5 openssl patchelf procps python3 sed tar tini tzdata util-linux \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
 
@@ -55,6 +65,7 @@ COPY core/scripts /opt/dune/scripts
 COPY core/data    /opt/dune/data
 COPY runtime      /opt/dune/runtime
 COPY --from=mock-k8s /out/mock-k8s-go /opt/dune/scripts/mock-k8s-go
+COPY --from=native /out/offline_sim.so /opt/dune/lib/offline_sim.so
 COPY docker/entrypoint.sh /usr/local/bin/dune-entrypoint
 RUN chmod 0755 /usr/local/bin/dune-entrypoint /opt/dune/scripts/*.sh /opt/dune/runtime/dunectl.py \
  && rm -rf /opt/dune/runtime/tests
