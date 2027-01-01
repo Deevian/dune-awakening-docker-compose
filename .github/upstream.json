@@ -2,6 +2,14 @@
   "_comment": "Upstream projects this fork follows. upstream-watch.yml lists commits after `since` that are not in `handled` and keeps one issue open with them. After reviewing a commit, add it to `handled` (ported, done differently, or not needed) with a note.",
   "repos": [
     {
+      "repo": "ecdemic-afk/dune-awakening-ptero",
+      "branch": "main",
+      "prefix": "",
+      "since": "f805a4c",
+      "_note": "The project this fork was cloned from (Pterodactyl egg). Forked at f805a4c (0.24.0).",
+      "handled": {}
+    },
+    {
       "repo": "Sergentval/pelican-egg-dune-awakening",
       "branch": "main",
       "prefix": "",
