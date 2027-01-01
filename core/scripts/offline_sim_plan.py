@@ -34,9 +34,11 @@ How each piece is found:
   load gate   the callback is stored (lea) by one function W; W's caller is the
               load handler; its last `call GetNetMode; cmp eax,1; je` before
               the call to W is the gate
-  hook        in the callback, the one `movzx r32, byte ptr [task+0x50]` that reads
-              "found" once the fetch task is finished; offline_sim.so jumps from
-              there to a trampoline that fills in the result, then replays it
+  hook        in the callback, the 8 bytes that load the task and point rdi at its
+              error slot right before the "did the fetch fail?" call (the stub
+              fails with "not implemented"); offline_sim.so jumps from there to a
+              trampoline that replays them, then clears the error and fills in
+              the result when the base has saved data
   stubs       vtable `_ZTV28FTotemDatabaseInterfacePgsql`; the entries whose
               functions reference the ::GetLastFuelUpdateData /
               ::SetLastFuelUpdateData source-location records
@@ -54,7 +56,7 @@ from array import array
 
 CVAR = "dw.SingleplayerOfflineSimEnabled"
 VTABLE_SYM = "_ZTV28FTotemDatabaseInterfacePgsql"
-PLAN_VERSION = 1
+PLAN_VERSION = 2
 
 
 class Shape(Exception):
@@ -244,14 +246,11 @@ def plan(e: Elf) -> dict:
     if callback is None:
         raise Shape("fetch callback not found")
     cb, _, body = callback
-    # The hook site: `movzx r32, byte ptr [task+0x50]` (REX 44/45, ModRM mod=01, disp8 0x50),
-    # 5 bytes, no RIP/SIB addressing, so the trampoline can replay it verbatim.
+    # The task register: the one `movzx r32, byte ptr [task+0x50]` that reads "found".
     reads = [m for m in re.finditer(rb"([\x44\x45])\x0f\xb6([\x40-\x7f])\x50", body, re.DOTALL)
              if m.group(2)[0] & 7 != 4]
     if len(reads) != 1:
         raise Shape(f"callback reads the fetch result flag {len(reads)} times")
-    hook_at = cb + reads[0].start()
-    hook_bytes = reads[0].group(0)
     task_reg = (reads[0].group(2)[0] & 7) + (8 if reads[0].group(1)[0] & 1 else 0)
     # ... and reads both timestamps from the same register: `mov r64, [task+0x58]` / `[task+0x60]`
     rexes = b"".join(re.escape(bytes([0x48 | (4 if r >= 8 else 0) | (1 if task_reg >= 8 else 0)])) for r in (0, 8))
@@ -259,6 +258,31 @@ def plan(e: Elf) -> dict:
     for off in (0x58, 0x60):
         if not re.search(b"[" + rexes + b"]\\x8b[" + modrm + b"]" + re.escape(bytes([off])), body):
             raise Shape(f"callback does not read result +{off:#x}")
+    # The hook site is *before* the "did the fetch fail?" check: the Pgsql stub returns a
+    # "not implemented" error, so the callback never reaches the reads above. It is
+    #   mov task, [reg+disp8]          (4 bytes, REX.W, ModRM mod=01, no SIB)
+    #   lea rdi, [task+D]              (4 bytes)
+    #   call errcheck                  -> errcheck reads the error pointer at [rdi+0x20]
+    # offline_sim.so replays the 8 bytes, fills in the result (clearing the error the way
+    # errcheck disposes of it), and returns to the call.
+    tr = task_reg & 7
+    mov = bytes([0x4C if task_reg >= 8 else 0x48, 0x8B])
+    lea = bytes([0x49 if task_reg >= 8 else 0x48, 0x8D, 0x78 | tr])
+    pat = re.compile(re.escape(mov) + rb"([\x40-\x7f])(.)" + re.escape(lea) + rb"(.)\xe8(....)", re.DOTALL)
+    sites = [m for m in pat.finditer(body) if (m.group(1)[0] >> 3) & 7 == tr and m.group(1)[0] & 7 != 4]
+    if len(sites) != 1:
+        raise Shape(f"fetch error check found {len(sites)} times in the callback")
+    m = sites[0]
+    hook_at = cb + m.start()
+    hook_bytes = body[m.start():m.start() + 8]
+    lea_disp = m.group(3)[0]
+    errcheck = hook_at + 8 + 5 + struct.unpack("<i", m.group(4))[0]
+    lo, hi = e.func(errcheck)
+    ebody = e.text_bytes(lo, hi - lo)
+    if b"\x4c\x8b\x7f\x20\x4d\x85\xff" not in ebody[:0x20] or \
+       b"\x48\x8b\x07\xff\x50\x08\x48\xc7\x43\x28\x00\x00\x00\x00" not in ebody:
+        raise Shape("the fetch error check is not the expected shape")
+    err_slot, err_extra = lea_disp + 0x20, lea_disp + 0x28
     stores = [at for at, _ in e.rip_refs(LEA_ANY, [cb])]
     if len(stores) != 1:
         raise Shape(f"fetch callback stored {len(stores)} times")
@@ -320,6 +344,7 @@ def plan(e: Elf) -> dict:
         "patches": [(va, orig.hex(), NOP[len(orig)].hex()) for va, orig in sorted(patches)],
         "result": (0x50, 0x58, 0x60),
         "hook": (hook_at, hook_bytes.hex(), task_reg),
+        "error": (err_slot, err_extra),
     }
 
 
@@ -328,7 +353,8 @@ def render(p: dict, build: str) -> str:
              f"build={build}", f"vtable={p['vtable']}",
              f"get={p['get_slot']:#x}:{p['get_fn']:#x}", f"set={p['set_slot']:#x}:{p['set_fn']:#x}",
              "result=" + ":".join(f"{x:#x}" for x in p["result"]),
-             "hook={:#x}:{}:{}".format(*p["hook"])]
+             "hook={:#x}:{}:{}".format(*p["hook"]),
+             "error={:#x}:{:#x}".format(*p["error"])]
     lines += [f"patch={va:#x}:{orig}:{new}" for va, orig, new in p["patches"]]
     return "\n".join(lines) + "\n"
 
@@ -358,7 +384,8 @@ def main(argv: list[str]) -> int:
     build = build_id(data)
     try:
         with open(out) as fh:
-            if f"build={build}\n" in fh.read():
+            old = fh.read()
+            if f"build={build}\n" in old and f"plan v{PLAN_VERSION} " in old:
                 print(f"offline base sim: plan for this game build already in place ({os.path.basename(out)})")
                 return 0
     except FileNotFoundError:

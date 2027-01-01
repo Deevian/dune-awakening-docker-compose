@@ -20,9 +20,11 @@
  *   - replaces the Get stub's vtable entry: it records which base each
  *     returned task is for (the stub's own answer, "found" with zero
  *     timestamps, would simulate ~56 years);
- *   - hooks the one instruction in the load callback that reads "found" once
- *     the task has finished: a trampoline fills in the real answer from the
- *     table (or "not found"), then replays the instruction.
+ *   - hooks the load callback right before it checks the finished task for an
+ *     error (the stub fails with "not implemented"): a trampoline replays the
+ *     8 bytes there, then, for a base with saved data, disposes of the error
+ *     the way the game does and fills in the real answer; otherwise "not
+ *     found", and the game skips the base as before.
  *
  * Environment: DUNE_OFFLINE_SIM_PLAN (plan file), DUNE_OFFLINE_SIM_PG (libpq
  * conninfo). Database access uses the libpq the game itself links and exports
@@ -71,9 +73,10 @@ static struct {
     char vtable[128];
     uintptr_t get_slot, get_fn, set_slot, set_fn;
     uintptr_t r_found, r_a, r_b;
-    uintptr_t hook_va; unsigned char hook_bytes[5]; int task_reg;
+    uintptr_t hook_va; unsigned char hook_bytes[16]; size_t hook_len; int task_reg;
+    uintptr_t err_slot, err_extra;
     struct patch patches[MAX_PATCHES]; int npatches;
-    int have_get, have_set, have_result, have_hook;
+    int have_get, have_set, have_result, have_hook, have_error;
 } plan;
 
 static int unhex(const char *s, unsigned char *out, size_t max, size_t *len) {
@@ -108,10 +111,15 @@ static int read_plan(const char *path) {
         } else if (!strcmp(k, "result")) {
             plan.have_result = sscanf(v, "%li:%li:%li", (long *)&plan.r_found, (long *)&plan.r_a, (long *)&plan.r_b) == 3;
         } else if (!strcmp(k, "hook")) {
-            char hx[32]; size_t n;
-            if (sscanf(v, "%li:%31[0-9a-f]:%d", (long *)&plan.hook_va, hx, &plan.task_reg) == 3 &&
-                !unhex(hx, plan.hook_bytes, 5, &n) && n == 5 && plan.task_reg >= 0 && plan.task_reg < 16)
+            char hx[40]; size_t n;
+            if (sscanf(v, "%li:%39[0-9a-f]:%d", (long *)&plan.hook_va, hx, &plan.task_reg) == 3 &&
+                !unhex(hx, plan.hook_bytes, sizeof plan.hook_bytes, &n) && n >= 5 &&
+                plan.task_reg >= 0 && plan.task_reg < 16) {
+                plan.hook_len = n;
                 plan.have_hook = 1;
+            }
+        } else if (!strcmp(k, "error")) {
+            plan.have_error = sscanf(v, "%li:%li", (long *)&plan.err_slot, (long *)&plan.err_extra) == 2;
         } else if (!strcmp(k, "patch") && plan.npatches < MAX_PATCHES) {
             struct patch *p = &plan.patches[plan.npatches];
             char o[64], r[64]; size_t lo, lr;
@@ -123,7 +131,7 @@ static int read_plan(const char *path) {
         }
     }
     fclose(f);
-    if (!plan.vtable[0] || !plan.have_get || !plan.have_set || !plan.have_result || !plan.have_hook || !plan.npatches) {
+    if (!plan.vtable[0] || !plan.have_get || !plan.have_set || !plan.have_result || !plan.have_hook || !plan.have_error || !plan.npatches) {
         say("plan %s is incomplete: off", path);
         return -1;
     }
@@ -400,33 +408,54 @@ static void *my_set(void *ret, void *self, int64_t id, int64_t game_time, int64_
     return orig_set(ret, self, id, game_time, unix_time);
 }
 
-/* Called by the trampoline with the finished fetch task, before the game reads it. */
+/* The Pgsql stub fails with "not implemented"; dispose of that error exactly the way
+ * the game's own error check does (clear the slot, call the error's virtual
+ * slot 1 - its deleting destructor - and zero the companion field). */
+static void clear_error(char *task) {
+    void **slot = (void **)(task + plan.err_slot);
+    void *err = *slot;
+    if (err) {
+        *slot = NULL;
+        void (**vt)(void *) = *(void (***)(void *))err;
+        vt[1](err);
+    }
+    *(void **)(task + plan.err_extra) = NULL;
+}
+
+/* Called by the trampoline with the finished fetch task, right before the game
+ * checks it for an error and reads the result. */
 void offline_sim_fill(char *task) {
     int64_t id = 0, a = 0, b = 0;
     int known = take(task, &id);
     int found = known && lookup(id, &a, &b);
     int64_t now = (int64_t)time(NULL);
-    if (!known) say("a base loaded through an unknown fetch; not simulating it");
-    else if (!found) say("base %lld: no saved data yet (saved when fuel is next added); not simulating it", (long long)id);
     if (found && (b <= 0 || b > now + 300 || a < 0)) {
         say("base %lld: saved data looks wrong (game %lld, unix %lld); not simulating it", (long long)id, (long long)a, (long long)b);
         found = 0;
     }
-    task[plan.r_found] = (char)found;
-    *(int64_t *)(task + plan.r_a) = found ? a : 0;
-    *(int64_t *)(task + plan.r_b) = found ? b : 0;
     if (found) {
+        clear_error(task);
+        task[plan.r_found] = 1;
+        *(int64_t *)(task + plan.r_a) = a;
+        *(int64_t *)(task + plan.r_b) = b;
         n_found++;
-        say("base %lld: catching up %lld s since it was last simulated", (long long)id, (long long)(now - b));
-    } else {
-        n_missing++;
+        say("base %lld: catching up %lld s since its fuel was last updated", (long long)id, (long long)(now - b));
+        return;
     }
+    /* no data: "not found" (and the stub's error stays, so the game skips it as before) */
+    task[plan.r_found] = 0;
+    *(int64_t *)(task + plan.r_a) = 0;
+    *(int64_t *)(task + plan.r_b) = 0;
+    n_missing++;
+    if (!known) say("a base loaded through an unknown fetch; not simulating it");
+    else say("base %lld: no saved data yet (saved when fuel is added or a building placed); not simulating it", (long long)id);
 }
 
-/* trampoline: save caller-saved registers, call offline_sim_fill(task), restore,
- * replay the 5 original bytes, jump back. */
+/* trampoline: replay the original bytes (they load the task register), save the
+ * caller-saved registers, call offline_sim_fill(task), restore, jump back. */
 static int build_trampoline(unsigned char *t, uintptr_t back) {
     unsigned char *p = t;
+    memcpy(p, plan.hook_bytes, plan.hook_len); p += plan.hook_len;
     static const unsigned char save[] = {
         0x48, 0x8d, 0x64, 0x24, 0x80,  /* lea rsp, [rsp-0x80]: step over the red zone */
         0x55,                   /* push rbp */
@@ -453,7 +482,6 @@ static int build_trampoline(unsigned char *t, uintptr_t back) {
         0x48, 0x8d, 0xa4, 0x24, 0x80, 0x00, 0x00, 0x00,  /* lea rsp, [rsp+0x80] */
     };
     memcpy(p, restore, sizeof restore); p += sizeof restore;
-    memcpy(p, plan.hook_bytes, 5); p += 5;
     /* jmp rel32 back */
     *p++ = 0xE9;
     intptr_t rel = (intptr_t)back - (intptr_t)(p + 4);
@@ -463,18 +491,20 @@ static int build_trampoline(unsigned char *t, uintptr_t back) {
     return (int)(p - t);
 }
 
-/* Jump from `at` (the 5 plan.hook_bytes) to a trampoline near it; 0 on success. */
+/* Jump from `at` (the plan.hook_len bytes there) to a trampoline near it; 0 on success. */
 static int install_hook(uintptr_t at) {
     unsigned char *tramp = alloc_near(at, 4096);
     if (!tramp) { say("no memory near the game code for the trampoline"); return -1; }
-    if (build_trampoline(tramp, at + 5) < 0 || set_prot(tramp, 4096, PROT_READ | PROT_EXEC)) {
+    if (build_trampoline(tramp, at + plan.hook_len) < 0 || set_prot(tramp, 4096, PROT_READ | PROT_EXEC)) {
         munmap(tramp, 4096);
         return -1;
     }
-    unsigned char jmp[5] = {0xE9};
+    unsigned char jmp[16];
+    memset(jmp, 0x90, sizeof jmp);  /* NOPs after the jmp are never executed */
+    jmp[0] = 0xE9;
     int32_t rel = (int32_t)((intptr_t)tramp - (intptr_t)(at + 5));
     memcpy(jmp + 1, &rel, 4);
-    return write_code(at, jmp, 5);
+    return write_code(at, jmp, plan.hook_len);
 }
 
 /* ---- setup ----------------------------------------------------------------- */
@@ -503,7 +533,7 @@ __attribute__((constructor)) static void offline_sim_init(void) {
             return;
         }
     }
-    if (memcmp((void *)(bias + plan.hook_va), plan.hook_bytes, 5)) {
+    if (memcmp((void *)(bias + plan.hook_va), plan.hook_bytes, plan.hook_len)) {
         say("load callback at %#lx is not the expected code: off", (unsigned long)plan.hook_va);
         return;
     }
