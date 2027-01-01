@@ -1,7 +1,8 @@
 # Weekly: list commits in the upstream projects (.github/upstream.json) that
 # this fork has not reviewed yet, in one issue labelled "upstream". The issue is
 # updated in place and closed when nothing is left. Mark a commit as reviewed by
-# adding it to `handled` in upstream.json.
+# adding it to `handled` in upstream.json. A repo with `paths` is checked only
+# for commits touching those files or folders.
 name: Upstream watch
 
 on:
@@ -33,14 +34,29 @@ jobs:
             prefix=$(jq -r ".repos[$i].prefix" .github/upstream.json)
             since=$(jq -r ".repos[$i].since" .github/upstream.json)
             handled=$(jq -c ".repos[$i].handled | keys" .github/upstream.json)
+            paths=$(jq -r ".repos[$i].paths // [] | .[]" .github/upstream.json)
             lines=""
-            # compare returns commits oldest first; merges are skipped (their PR commits are listed).
-            for sha in $(gh api "repos/$repo/compare/$since...$branch" --paginate \
-                           --jq '.commits[] | select((.parents | length) == 1) | .sha'); do
+            if [ -n "$paths" ]; then
+              # Busy repos: ask GitHub only for the commits touching the listed paths
+              # (one call per path) instead of fetching every commit.
+              after=$(gh api "repos/$repo/commits/$since" --jq '.commit.committer.date')
+              shas=$(for path in $paths; do
+                       gh api "repos/$repo/commits?sha=$branch&path=$path&since=$after&per_page=100" --paginate \
+                         --jq '.[] | select((.parents | length) == 1) | "\(.commit.committer.date) \(.sha)"'
+                     done | sort -u | awk '{print $2}')
+              scope=" (only \`$(echo $paths | sed 's/ /\`, \`/g')\`)"
+            else
+              # compare returns commits oldest first; merges are skipped (their PR commits are listed).
+              shas=$(gh api "repos/$repo/compare/$since...$branch" --paginate \
+                       --jq '.commits[] | select((.parents | length) == 1) | .sha')
+              scope="${prefix:+ (files starting with \`$prefix\`)}"
+            fi
+            for sha in $shas; do
               short=${sha:0:7}
+              [[ "$since" == "$short"* ]] && continue
               jq -e --arg s "$short" 'index($s) != null' <<<"$handled" >/dev/null && continue
               c=$(gh api "repos/$repo/commits/$sha")
-              if [ -n "$prefix" ] && ! jq -e --arg p "$prefix" '[.files[].filename | startswith($p)] | any' <<<"$c" >/dev/null; then
+              if [ -z "$paths" ] && [ -n "$prefix" ] && ! jq -e --arg p "$prefix" '[.files[].filename | startswith($p)] | any' <<<"$c" >/dev/null; then
                 continue
               fi
               msg=$(jq -r '.commit.message | split("\n")[0]' <<<"$c")
@@ -49,7 +65,7 @@ jobs:
               found=$((found + 1))
             done
             if [ -n "$lines" ]; then
-              printf '\n### %s%s\n\n%s' "$repo" "${prefix:+ (files starting with \`$prefix\`)}" "$lines" >> "$body"
+              printf '\n### %s%s\n\n%s' "$repo" "$scope" "$lines" >> "$body"
               echo "Compare: https://github.com/$repo/compare/$since...$branch" >> "$body"
             fi
           done

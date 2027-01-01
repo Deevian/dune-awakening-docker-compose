@@ -1,5 +1,5 @@
 {
-  "_comment": "Upstream projects this fork follows. upstream-watch.yml lists commits after `since` that are not in `handled` and keeps one issue open with them. After reviewing a commit, add it to `handled` (ported, done differently, or not needed) with a note.",
+  "_comment": "Upstream projects this fork follows. upstream-watch.yml lists commits after `since` that are not in `handled` and keeps one issue open with them. After reviewing a commit, add it to `handled` (ported, done differently, or not needed) with a note. A repo with `paths` only lists commits touching those files or folders (for busy repos); `prefix` filters by filename prefix.",
   "repos": [
     {
       "repo": "ecdemic-afk/dune-awakening-ptero",
@@ -36,6 +36,56 @@
         "4a45700": "not needed: dunectl reads PID files with a missing-file fallback"
       },
       "_note": "Since 4cfc514 CubeCoders' Dune files carry 'All Rights Reserved' headers (the repo LICENSE still says MIT): take ideas, not code."
+    },
+    {
+      "repo": "Red-Blink/dune-awakening-selfhost-docker",
+      "branch": "main",
+      "since": "7a31c89",
+      "paths": [
+        "console/api/src/addonSeedJob.js",
+        "console/api/src/addonJobs.js",
+        "console/api/src/services/marketItemOverrides.js",
+        "console/api/src/services/exchangeCategoryMask.js",
+        "console/api/src/services/marketContentPacks.js",
+        "console/api/src/services/installedGameBuild.js"
+      ],
+      "_note": "Market port (v1.4.84). Their data files are fetched at every boot and need nothing. A change to the SQL builders (addonSeedJob.js, addonJobs.js) means re-running tools/addons/gen-market.sh; a pricing change shows in the weekly market-parity job too, and means updating core/scripts/market_plan.py.",
+      "handled": {}
+    },
+    {
+      "repo": "MDC54/DST-DuneServerTool",
+      "branch": "feat/landsraad-preview",
+      "since": "bec20b7",
+      "paths": [
+        "app/server/regent",
+        "docs/Regent.md"
+      ],
+      "_note": "Regent 0.8.1 (core/data/addons/regent/, Apache-2.0: keep LICENSE and NOTICE). The branch behind coastal-ms/DST-DuneServerTool PR #1050, still open on 2027-01-01.",
+      "handled": {}
+    },
+    {
+      "repo": "coastal-ms/DST-DuneServerTool",
+      "branch": "main",
+      "since": "5f9bdef",
+      "paths": [
+        "app/server/regent",
+        "docs/Regent.md"
+      ],
+      "_note": "Where Regent lands if PR #1050 is merged; then follow this entry and drop the MDC54 one.",
+      "handled": {}
+    },
+    {
+      "repo": "snapetech-org/DuneAwakeningSelfHost",
+      "branch": "main",
+      "since": "da1bb71",
+      "paths": [
+        "scripts/tune-landsraad-goals.sh",
+        "scripts/landsraad-reveal-watchdog.sh",
+        "docs/landsraad-reveal-watchdog.md",
+        "scripts/validate-landsraad-coriolis-cycle.sh"
+      ],
+      "_note": "DASH (MIT). core/data/addons/landsraad/ is based on the goal tuner and the reveal watchdog; the Coriolis check documents a setting that suspends the Landsraad (keep m_CycleDurationInDays=7).",
+      "handled": {}
     }
   ]
 }
