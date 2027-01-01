@@ -16,7 +16,7 @@ from .players import parse_csv
 
 GAME_BINARY = "DuneSandboxServer-Linux-Shipping"
 HUBS = ("Overmap", "DeepDesert_1", "SH_Arrakeen", "SH_HarkoVillage", "PolarCap_1")  # always offered, even when stopped
-MAIN = ("Survival_1", 0)  # the main sietch: locked while it is in always_warm (the stand-in would restart it)
+MAIN = ("Survival_1", 0)  # the main sietch: listed first
 
 FARM_SQL = ("SELECT wp.partition_id AS partition, wp.map, COALESCE(wp.dimension_index, 0) AS dim, "
             "COALESCE(wp.label, '') AS label, COALESCE(fs.connected_players, 0) AS players, fs.ready, fs.alive "
@@ -53,8 +53,7 @@ def game_processes(proc: str = "/proc") -> dict[int, dict]:
     return out
 
 
-def build_rows(mock: dict | None, farm: list[dict], procs: dict[int, dict], parked: set[int],
-               warm=("Survival_1",)) -> list[dict]:
+def build_rows(mock: dict | None, farm: list[dict], procs: dict[int, dict], parked: set[int]) -> list[dict]:
     """Pure: one row per instance the operator can see or act on."""
     scale = {m.get("map"): m for m in (mock or {}).get("maps", [])}
     known = {m.get("map"): m for m in (mock or {}).get("knownMaps", [])}
@@ -85,17 +84,16 @@ def build_rows(mock: dict | None, farm: list[dict], procs: dict[int, dict], park
             "name": instance_name(game_map, dim, r.get("label", "")),
             "state": state, "players": players if alive else 0,
             "ram": (proc or {}).get("rss", 0), "since": (proc or {}).get("started"),
-            "parked": part in parked, "locked": (game_map, dim) == MAIN and game_map in warm,
+            "parked": part in parked, "main": (game_map, dim) == MAIN,
         })
-    rows.sort(key=lambda x: (x["locked"] is False, x["state"] == "stopped", x["map"], x["dim"]))
+    rows.sort(key=lambda x: (x["main"] is False, x["state"] == "stopped", x["map"], x["dim"]))
     return rows
 
 
 
 class InstanceControl:
-    def __init__(self, base: str, scripts: str, run_op, say, warm=lambda: ("Survival_1",)):
+    def __init__(self, base: str, scripts: str, run_op, say):
         self.base, self.scripts, self.run_op, self.say = base, scripts, run_op, say
-        self.warm = warm  # -> the always_warm list in force
 
     def _mock(self):
         import admin_instances  # core: CA-pinned client for the Kubernetes stand-in
@@ -113,21 +111,17 @@ class InstanceControl:
 
     def state(self) -> dict:
         mock = self._mock()
-        rows = build_rows(mock, self._farm(), game_processes(), self._parked(), self.warm())
+        rows = build_rows(mock, self._farm(), game_processes(), self._parked())
         return {"instances": rows, "game_ram": sum(r["ram"] for r in rows),
                 "stand_in": mock is not None}
 
     def act(self, partition: int, action: str, force: bool, who: str) -> dict:
         if action not in ("start", "stop"):
             raise ValueError("action must be start or stop")
-        rows = build_rows(self._mock(), self._farm(), game_processes(), self._parked(), self.warm())
+        rows = build_rows(self._mock(), self._farm(), game_processes(), self._parked())
         row = next((r for r in rows if r["partition"] == partition), None)
         if row is None:
             raise ValueError("no such instance")
-        if row["locked"]:
-            raise ValueError("Hagga Basin is in \"Maps that are always running\" (Settings → Maps & instances), "
-                             "so it would start again at once. Take it out of that list and restart to stop it "
-                             "from here; it then also stops by itself when empty.")
         if action == "stop" and row["players"] and not force:
             return {"ok": False, "confirm": True,
                     "output": f"{row['players']} player(s) are on {row['name']}. They will be disconnected."}

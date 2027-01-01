@@ -164,8 +164,9 @@ Experimental: keep a backup. `offline_production = false` turns it off.
 
 With it on, Hagga Basin itself can run on demand (~5 GB less while nobody
 plays): take `Survival_1` out of `always_warm` and restart. It then stops when
-empty, can be stopped from the Instances page, and starts when someone logs in
-(a cold start takes a few minutes; the first login may time out - retry).
+empty and starts when someone logs in (a cold start takes a few minutes; the
+first login may time out - retry). Any map can be stopped from the Instances
+page; one in `always_warm` is started again by the server.
 
 ## Web panel
 

@@ -99,8 +99,7 @@ class Supervisor:
         self.players = PlayerTools(base, self.run_op, say)
         self.world = WorldTools(base, self.scripts, self.run_op, say)
         self.images = ItemImages(base, self.players.category_of)
-        self.instance_ctl = InstanceControl(base, self.scripts, self.run_op, say,
-                                            lambda: self.cfg["instances"]["always_warm"])
+        self.instance_ctl = InstanceControl(base, self.scripts, self.run_op, say)
         self._fired: set = set()
         self._sched_last = 0.0
         self._backup_running = False

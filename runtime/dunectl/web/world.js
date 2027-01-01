@@ -563,8 +563,6 @@ async function loadInstances() {
   for (const i of r.instances) {
     const btn = el("button", { className: `small ${i.state === "stopped" ? "primary" : "danger"}` });
     btn.textContent = i.state === "stopped" ? "Start" : "Stop";
-    btn.disabled = i.locked;
-    if (i.locked) btn.title = "Hagga Basin is always running — take it out of \"Maps that are always running\" in Settings (and restart) to stop it here";
     btn.addEventListener("click", () => instanceAct(i, i.state === "stopped" ? "start" : "stop", false));
     const since = i.since ? duration(Math.max(0, Math.round(Date.now() / 1000 - i.since))) : "–";
     body.append(el("tr", { className: i.state === "stopped" ? "dim" : "" },

@@ -1096,20 +1096,12 @@ class InstanceTests(unittest.TestCase):
         from dunectl import instances
         rows = instances.build_rows(self.MOCK, self.FARM, {1: {"rss": 6 * 2**30, "started": 0}}, {102})
         by = {r["partition"]: r for r in rows}
-        self.assertTrue(by[1]["locked"])
+        self.assertTrue(by[1]["main"])
         self.assertEqual(by[1]["ram"], 6 * 2**30)
         self.assertEqual((by[8]["state"], by[8]["kind"]), ("stopped", "map"))  # hubs are offered while stopped
         self.assertEqual((by[101]["name"], by[101]["players"], by[101]["kind"]), ("Deep Desert D1", 2, "copy"))
         self.assertTrue(by[102]["parked"])
         self.assertNotIn(40, by)  # a stopped dungeon isn't listed
-
-    def test_hagga_basin_is_stoppable_once_not_always_running(self):
-        from dunectl import instances
-        warm = {r["partition"]: r for r in instances.build_rows(self.MOCK, self.FARM, {}, set(), ["Survival_1", "Overmap"])}
-        self.assertTrue(warm[1]["locked"])
-        cold = {r["partition"]: r for r in instances.build_rows(self.MOCK, self.FARM, {}, set(), ["Overmap"])}
-        self.assertFalse(cold[1]["locked"])
-        self.assertFalse(any(r["locked"] for r in cold.values()))
 
     def test_polar_sink_is_offered_even_stopped(self):
         from dunectl import instances
@@ -1138,7 +1130,7 @@ class InstanceTests(unittest.TestCase):
         ctl = instances.InstanceControl(base, SCRIPTS, run_op, lambda *a: None)
         ctl._mock = lambda: self.MOCK
         with self.assertRaises(ValueError):
-            ctl.act(1, "stop", False, "x")  # the main sietch
+            ctl.act(1, "pause", False, "x")  # only start / stop (any map, the main sietch included)
         r = ctl.act(101, "stop", False, "x")
         self.assertTrue(r["confirm"])  # 2 players on it
         r = ctl.act(101, "stop", True, "x")
