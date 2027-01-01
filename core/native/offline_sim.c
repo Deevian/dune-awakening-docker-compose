@@ -397,8 +397,11 @@ static long n_found, n_missing, n_saved;
 
 static void *my_get(void *ret, void *self, int64_t id) {
     void *r = orig_get(ret, self, id);
-    void *task = *(void **)ret;
+    char *task = *(char **)ret;
     if (task) remember(task, id);
+    say("base %lld: the game asked for its saved data (task %s, stub %s)", (long long)id,
+        task ? (*(void **)task ? "pending" : "finished") : "missing",
+        task && *(void **)(task + plan.err_slot) ? "failed as expected" : "did not fail");
     return r;
 }
 
