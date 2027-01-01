@@ -76,8 +76,28 @@ cp -r "$SRC/core/mock-k8s" "$S/mock-k8s"
 chmod +x "$S"/scripts/*.sh "$S"/runtime/dunectl.py
 
 step "Building the Kubernetes stand-in (mock-k8s)"
-GO_VERSION="${GO_VERSION:-1.22.7}"
-curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | tar -xz -C /usr/local
+# Go from go.dev, checksum-verified (Sergentval/pelican-egg-dune-awakening fbf1b8a).
+# Default: the newest stable release go.dev lists. mock-k8s embeds Go's standard
+# library (net/http, crypto/tls), so an unsupported toolchain ships its unfixed
+# CVEs; the old pin, 1.22.7, was out of support. Go's compatibility promise keeps
+# the go 1.22 module building on later releases. Set GO_VERSION (e.g. 1.25.4) to pin.
+GO_DL="$S/.gobuild/dl"   # off /tmp: Wings' install tmpfs is small
+mkdir -p "$GO_DL"
+curl -fsSL 'https://go.dev/dl/?mode=json&include=all' -o "$GO_DL/index.json"
+if [ -z "${GO_VERSION:-}" ]; then
+    GO_VERSION=$(jq -r '.[] | select(.stable) | .version' "$GO_DL/index.json" | sed 's/^go//' | sort -V | tail -n 1)
+fi
+GO_VERSION="${GO_VERSION#go}"
+[[ "$GO_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "ERROR: GO_VERSION must look like 1.25.4; got '$GO_VERSION'" >&2; exit 1; }
+GO_FILE="go${GO_VERSION}.linux-amd64.tar.gz"
+GO_SHA256=$(jq -r --arg f "$GO_FILE" '[.[].files[] | select(.filename == $f) | .sha256] | first // empty' "$GO_DL/index.json")
+[[ "$GO_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "ERROR: go.dev lists no checksum for $GO_FILE (unknown GO_VERSION?)" >&2; exit 1; }
+echo "Go $GO_VERSION (sha256 ${GO_SHA256:0:12}...)"
+curl -fsSL "https://go.dev/dl/$GO_FILE" -o "$GO_DL/$GO_FILE"
+echo "$GO_SHA256  $GO_DL/$GO_FILE" | sha256sum -c --quiet - || { echo "ERROR: $GO_FILE does not match go.dev's sha256 — refusing to build with it" >&2; exit 1; }
+rm -rf /usr/local/go
+tar -xzf "$GO_DL/$GO_FILE" -C /usr/local
+rm -f "$GO_DL/$GO_FILE"
 # Build scratch on the server disk: Wings' /tmp is a small tmpfs.
 export PATH=/usr/local/go/bin:$PATH GOPATH="$S/.gobuild/path" GOCACHE="$S/.gobuild/cache" GOTMPDIR="$S/.gobuild/tmp"
 mkdir -p "$GOPATH" "$GOCACHE" "$GOTMPDIR"

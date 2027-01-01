@@ -16,7 +16,7 @@ from . import config
 
 SECTION_TITLES = {
     "world": "World", "ports": "Ports", "instances": "Maps & instances", "gameplay": "Gameplay",
-    "updates": "Updates", "backups": "Backups", "discord": "Discord alerts", "advanced": "Advanced",
+    "market": "NPC market", "landsraad_bot": "Landsraad bot", "updates": "Updates", "backups": "Backups", "discord": "Discord alerts", "advanced": "Advanced",
 }
 LABELS = {
     "display_name": "Sietch name", "world_name_override": "World name (moving a world here)",
@@ -35,8 +35,13 @@ LABELS = {
     "live_status": "Live status message", "notify_start": "Online / stopped / restart messages",
     "notify_crash": "Crash alerts", "notify_updates": "Update messages", "notify_backups": "Backup messages",
     "notify_health": "Health warnings", "notify_players": "Player join / leave messages",
+    "restock_minutes": "Restock every (minutes)", "buyback": "Buy cheap player listings",
+    "buyback_minutes": "Buyback every (minutes)", "exchanges": "Exchanges (empty = all)",
+    "side": "Plays for", "rate": "Strength (% of a task per turn)", "turn_minutes": "Turn length (minutes)",
+    "win_terms": "May win terms", "only_with_players": "Only while players are online",
 }
-CHOICES = {("advanced", "director_log_level"): list(config.DIRECTOR_LEVELS)}
+CHOICES = {("advanced", "director_log_level"): list(config.DIRECTOR_LEVELS),
+           ("landsraad_bot", "side"): list(config.LANDSRAAD_SIDES)}
 STARTUP_VAR = {v: k for k, v in config.STARTUP_INSTANCES.items()}
 GAMEPLAY_TYPES = {"bool": "bool", "cvarbool": "bool", "int": "int", "float": "float",
                   "string": "text", "struct": "text", "array": "text"}

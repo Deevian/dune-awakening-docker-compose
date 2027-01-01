@@ -1,0 +1,68 @@
+# Weekly: list commits in the upstream projects (.github/upstream.json) that
+# this fork has not reviewed yet, in one issue labelled "upstream". The issue is
+# updated in place and closed when nothing is left. Mark a commit as reviewed by
+# adding it to `handled` in upstream.json.
+name: Upstream watch
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect unreviewed upstream commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          body=$(mktemp); found=0
+          echo "Upstream commits not yet reviewed (from \`.github/upstream.json\`)." > "$body"
+          echo "Port, skip or note each one, then add it to \`handled\` there." >> "$body"
+          n=$(jq '.repos | length' .github/upstream.json)
+          for i in $(seq 0 $((n - 1))); do
+            repo=$(jq -r ".repos[$i].repo" .github/upstream.json)
+            branch=$(jq -r ".repos[$i].branch" .github/upstream.json)
+            prefix=$(jq -r ".repos[$i].prefix" .github/upstream.json)
+            since=$(jq -r ".repos[$i].since" .github/upstream.json)
+            handled=$(jq -c ".repos[$i].handled | keys" .github/upstream.json)
+            lines=""
+            # compare returns commits oldest first; merges are skipped (their PR commits are listed).
+            for sha in $(gh api "repos/$repo/compare/$since...$branch" --paginate \
+                           --jq '.commits[] | select((.parents | length) == 1) | .sha'); do
+              short=${sha:0:7}
+              jq -e --arg s "$short" 'index($s) != null' <<<"$handled" >/dev/null && continue
+              c=$(gh api "repos/$repo/commits/$sha")
+              if [ -n "$prefix" ] && ! jq -e --arg p "$prefix" '[.files[].filename | startswith($p)] | any' <<<"$c" >/dev/null; then
+                continue
+              fi
+              msg=$(jq -r '.commit.message | split("\n")[0]' <<<"$c")
+              date=$(jq -r '.commit.committer.date[0:10]' <<<"$c")
+              lines+="- [ ] [\`$short\`](https://github.com/$repo/commit/$sha) $date — $msg"$'\n'
+              found=$((found + 1))
+            done
+            if [ -n "$lines" ]; then
+              printf '\n### %s%s\n\n%s' "$repo" "${prefix:+ (files starting with \`$prefix\`)}" "$lines" >> "$body"
+              echo "Compare: https://github.com/$repo/compare/$since...$branch" >> "$body"
+            fi
+          done
+          gh label create upstream --color 5319e7 --description "Upstream changes to review" 2>/dev/null || true
+          issue=$(gh issue list --label upstream --state open --json number --jq '.[0].number // empty')
+          if [ "$found" -eq 0 ]; then
+            echo "Nothing new upstream."
+            [ -n "$issue" ] && gh issue close "$issue" --comment "Nothing left to review upstream."
+            exit 0
+          fi
+          echo "$found unreviewed upstream commit(s)."
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body-file "$body"
+          else
+            gh issue create --title "Upstream changes to review" --label upstream --body-file "$body"
+          fi

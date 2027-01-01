@@ -65,6 +65,21 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("line 2", problems[0])
         self.assertIn("FullPVP", problems[0])
 
+    def test_market_and_landsraad_bot(self):
+        cfg, problems = validate("")
+        self.assertEqual(problems, [])
+        self.assertTrue(cfg["market"]["enabled"] and cfg["market"]["buyback"] and cfg["landsraad_bot"]["enabled"])
+        self.assertEqual((cfg["landsraad_bot"]["side"], cfg["landsraad_bot"]["rate"]), ("Both", 8))
+        self.assertFalse(cfg["landsraad_bot"]["win_terms"])
+        cfg, problems = validate('[market]\nexchanges = [2, 5]\n[landsraad_bot]\nside = "Harkonnen"\nrate = 20\n')
+        self.assertEqual(problems, [])
+        self.assertEqual(cfg["market"]["exchanges"], [2, 5])
+        _, problems = validate('[landsraad_bot]\nside = "Fremen"\nrate = 7\nturn_minutes = 0\n'
+                               '[market]\nexchanges = [0]\nrestock_minutes = 5\n')
+        self.assertEqual(len(problems), 5)
+        self.assertTrue(any("Atreides" in p for p in problems))
+        self.assertTrue(any("2, 4, 8, 12, 20" in p for p in problems))
+
     def test_typo_in_key_names_line_and_suggests(self):
         _, problems = validate("[instances]\n\nmax_concurent = 4\n")
         self.assertEqual(len(problems), 1)
@@ -181,8 +196,8 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual(self.p("announce").name, "error")
         self.assertEqual(self.p("admin give me Spice 5").argv, ["give", "me", "Spice", "5"])
         self.assertEqual(self.p("addons").argv, ["help"])
-        self.assertEqual(self.p("addons regent rate 8").argv, ["regent", "rate", "8"])
-        self.assertEqual(self.p("addons market reseed").name, "addons")
+        self.assertEqual(self.p("addons restock 2").argv, ["restock", "2"])
+        self.assertEqual(self.p("addons preview").name, "addons")
         self.assertEqual(self.p("frobnicate").name, "unknown")
         self.assertEqual(self.p("").name, "noop")
         self.assertEqual(self.p("logs verbose").verbose, True)

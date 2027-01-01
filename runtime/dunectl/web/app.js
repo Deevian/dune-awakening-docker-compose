@@ -45,6 +45,7 @@ const ICONS = {
   gift: "M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z",
   map: "M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",
   layers: "M12 2l10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5",
+  coins: "M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
   base: "M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6",
   shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
   sliders: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6",
@@ -75,7 +76,8 @@ const NAV = [
     ["map", "Map", "map", "Where everyone is, teleports, saved spots and Deep Desert resources."],
     ["instances", "Instances", "layers", "Every running map with its players and memory. Start or stop maps."],
     ["bases", "Bases", "base", "Every base, its water and power. Refills."],
-    ["guilds", "Guilds", "shield", "Members, leaders, invites."]]],
+    ["guilds", "Guilds", "shield", "Members, leaders, invites."],
+    ["economy", "Economy", "coins", "The NPC market and the simulated Landsraad: what they are doing, and do it now."]]],
   ["Server", [
     ["config", "Settings", "sliders", "Every server and game setting, explained."],
     ["schedule", "Schedule", "clock", "Automatic restarts, backups and announcements."],

@@ -272,50 +272,49 @@ fix (and notices when you save it).
 
 ## The server image
 
-The egg runs on `ghcr.io/ecdemic-afk/dune-awakening-ptero:latest`, built from
+The egg runs on `ghcr.io/deevian/dune-awakening-ptero:latest`, built from
 `docker/Dockerfile` by GitHub Actions on every change there and weekly for Debian
 security fixes. It holds Debian and a few packages only; the game is downloaded at
 install time.
 
-## Add-ons: NPC market and simulated Landsraad (off by default)
+## Simulated economy: NPC market and Landsraad bot
 
-Single-player simulates the economy a small server lacks. Two add-ons bring
-part of that to a self-hosted world. Both write to the game database, start
-switched off, and are controlled from the console (`addons help`). The console
-takes a database `backup` before every add-on command that changes the world.
+Single-player simulates the economy a small server lacks. This fork brings the
+two big pieces to a self-hosted world. Both are **on by default, set themselves
+up once the server is running, and need nothing after that**: the supervisor
+applies `config/dune.toml` once a minute. Change them in the panel's
+**Settings → NPC market / Landsraad bot**; the **World → Economy** page shows
+what they are doing. The database is backed up before they first touch it.
 
-**Market** (ported from [Red-Blink's console](https://github.com/Red-Blink/dune-awakening-selfhost-docker), MIT):
-the in-game CHOAM broker lists ~3,650 items (about 7,400 listings, Blood and
-Ice included) on every Exchange at Red-Blink's prices, and **buyback** buys
-player listings priced at or below 60% of the bot's price (never above a native
-vendor's price), paying the seller through the Exchange as usual.
+**NPC market** (ported from [Red-Blink's console](https://github.com/Red-Blink/dune-awakening-selfhost-docker), MIT):
+the in-game CHOAM broker lists ~3,650 items (about 7,400 listings, Blood and Ice
+included) on every Exchange at Red-Blink's prices and restocks every hour.
+**Buyback** buys player listings priced at or below 60% of the bot's price
+(never above a native vendor's price), paying the seller through the Exchange as
+usual. An Exchange exists once a player has opened a terminal; it is stocked
+within a minute of that. Turning the market off removes the bot's listings.
 
-```
-addons market reseed        # stock every Exchange now (an Exchange exists once a player has opened a terminal)
-addons market on            # restock every hour (addons market every <minutes>)
-addons buyback on           # buy cheap player listings every 30 min
-addons market unseed        # remove the bot's listings again
-```
+**Landsraad bot** ([Regent 0.8.1](https://github.com/coastal-ms/DST-DuneServerTool/pull/1050), Apache-2.0):
+plays the Landsraad for both factions (or one). Every 15 minutes each side adds
+up to 8% of a task's goal to up to three revealed tasks, preferring moves that
+build or block lines of five; some turns are idle, some are bursts. It only
+changes faction totals (no player earns anything from it), plays only while
+someone is online, and never captures the house that would win a term — that is
+left to players (`win_terms` changes this).
 
-**Regent** ([Regent 0.8.1](https://github.com/coastal-ms/DST-DuneServerTool/pull/1050), Apache-2.0):
-plays the Landsraad for both factions. Every 15 minutes each side adds up to
-8% of a task's goal to up to three revealed tasks, preferring moves that build
-or block lines of five; some turns are idle, some are bursts. It only changes
-faction totals (no player earns anything from it), pauses while nobody is
-online, and never wins a term unless allowed.
+| Setting | Default |
+|---|---|
+| `[market] enabled`, `restock_minutes` | on, 60 |
+| `[market] buyback`, `buyback_minutes` | on, 30 |
+| `[market] exchanges` | `[]` = every Exchange |
+| `[landsraad_bot] enabled`, `side` | on, `"Both"` |
+| `[landsraad_bot] rate`, `turn_minutes` | 8 (% per turn: 2, 4, 8, 12, 20), 15 |
+| `[landsraad_bot] win_terms`, `only_with_players` | off, on |
 
-```
-addons regent install       # installs paused
-addons regent preview       # what the next turn would do
-addons regent on            # live (any setting change pauses it again)
-addons regent rate 4        # 2, 4, 8, 12 or 20 % per turn
-addons regent uninstall     # history and settings are kept for a reinstall
-```
-
-`addons status` shows what is on and recent activity. The market SQL is
-generated from a Red-Blink checkout by `tools/addons/gen-market.sh` (price
-multiplier, buyback % and max buys are its arguments); the Red-Blink commit it
-came from is in `core/data/addons/market/SOURCE`.
+Console: `addons status`, `addons restock`, `addons buyback` (both back up
+first), `addons preview`. The market SQL is generated from a Red-Blink checkout
+by `tools/addons/gen-market.sh` (price multiplier, buyback % and max buys are
+its arguments); the commit it came from is in `core/data/addons/market/SOURCE`.
 
 ## Credits
 

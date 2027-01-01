@@ -11,13 +11,13 @@
 #   - Python 3.11 (tomllib) for the supervisor, 32-bit libs + patchelf for
 #     in-place game updates, tini as PID 1.
 #
-# Published as ghcr.io/ecdemic-afk/dune-awakening-ptero by
+# Published as ghcr.io/deevian/dune-awakening-ptero by
 # .github/workflows/image.yml (on every change here and weekly). To build by hand:
 #   docker build -t ghcr.io/<you>/dune-awakening-ptero:latest docker/
 
 FROM debian:bookworm-slim
 
-LABEL org.opencontainers.image.source="https://github.com/ecdemic-afk/dune-awakening-ptero"
+LABEL org.opencontainers.image.source="https://github.com/Deevian/dune-awakening-ptero"
 LABEL org.opencontainers.image.description="Pelican Wings runtime for Dune: Awakening dedicated server"
 LABEL org.opencontainers.image.licenses="MIT"
 

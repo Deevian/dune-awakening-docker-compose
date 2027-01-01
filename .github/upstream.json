@@ -1,0 +1,25 @@
+{
+  "_comment": "Upstream projects this fork follows. upstream-watch.yml lists commits after `since` that are not in `handled` and keeps one issue open with them. After reviewing a commit, add it to `handled` (ported, done differently, or not needed) with a note.",
+  "repos": [
+    {
+      "repo": "Sergentval/pelican-egg-dune-awakening",
+      "branch": "main",
+      "prefix": "",
+      "since": "e1c2bad",
+      "handled": {
+        "9fca3cf": "done in this fork (0.24.0: Blood and Ice partitions)",
+        "f1698ec": "ported in 0.25.1 (Polar Sink instancing mode)",
+        "c55b543": "ported in 0.25.1 (initdb crash loop)",
+        "5eaadc7": "this fork already updates the game at boot (update-game.sh, AUTO_UPDATE)",
+        "2730588": "docs for 5eaadc7"
+      }
+    },
+    {
+      "repo": "CubeCoders/AMPTemplates",
+      "branch": "main",
+      "prefix": "duneawakening",
+      "since": "4cfc514",
+      "handled": {}
+    }
+  ]
+}

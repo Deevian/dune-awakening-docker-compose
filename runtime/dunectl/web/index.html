@@ -461,6 +461,47 @@
     </div>
   </section>
 
+  <section id="tab-economy" class="tab" hidden>
+    <div class="card">
+      <div class="player-head">
+        <div>
+          <h2>NPC market</h2>
+          <p class="muted small-text">The CHOAM broker stocks every Exchange and buys players' cheap listings, by itself.
+            Change what it does in <a href="#" data-goto="config">Settings → NPC market</a>.</p>
+        </div>
+        <button id="eco-refresh" class="ghost small">Refresh</button>
+      </div>
+      <dl id="eco-market" class="facts"></dl>
+      <div class="actions">
+        <button class="ghost" data-eco="addons restock">Restock now</button>
+        <button class="ghost" data-eco="addons buyback">Run buyback now</button>
+      </div>
+      <p id="eco-result" class="result" role="status"></p>
+    </div>
+    <div class="card">
+      <h2>Landsraad bot</h2>
+      <p class="muted small-text">Plays the Landsraad so the board moves on a small server. Change what it does in
+        <a href="#" data-goto="config">Settings → Landsraad bot</a>.</p>
+      <dl id="eco-regent" class="facts"></dl>
+      <h3>Next turn</h3>
+      <div class="table-wrap">
+        <table class="inv">
+          <thead><tr><th>Side</th><th>Turn</th><th>House</th><th>Move</th><th>Points</th></tr></thead>
+          <tbody id="eco-preview"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Recent activity</h2>
+      <div class="table-wrap">
+        <table class="inv">
+          <thead><tr><th>When</th><th>What</th><th>Exchange</th><th>Details</th></tr></thead>
+          <tbody id="eco-log"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <section id="tab-schedule" class="tab" hidden>
     <div class="card">
       <h2>Automatic restarts</h2>
@@ -585,5 +626,6 @@
 <script src="world.js"></script>
 <script src="shop.js"></script>
 <script src="settings.js"></script>
+<script src="economy.js"></script>
 </body>
 </html>

@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import collections
 import itertools
+import json
 import os
 import re
 import signal
@@ -695,17 +696,37 @@ class Supervisor:
             say(f"unknown command `{cmd.text}` — type `help`", "WARN")
 
     # ------------------------------------------------------------ addons
-    # Commands that change the world database get a backup first.
-    ADDON_WRITES = {("market", "reseed"), ("market", "unseed"), ("buyback", "now"),
-                    ("regent", "install"), ("regent", "uninstall"), ("regent", "on")}
+    # config/dune.toml [market] / [landsraad_bot] decide what runs; core/scripts/addons.sh
+    # makes the database match once a minute. Console commands that change the world
+    # get a backup first, and so does the very first activation.
+    ADDON_WRITES = {"restock", "buyback"}
 
-    def _addons_run(self, argv: list[str], timeout: int = 900) -> int:
+    def _addons_env(self) -> dict:
+        cfg, problems = configmod.load(self.base, self.scripts, os.environ)
+        if problems:  # a broken edit must not switch things off: keep what the last good load said
+            cfg = self.cfg
+        m, r = cfg["market"], cfg["landsraad_bot"]
+        b = lambda v: "1" if v else "0"
+        return {**self.env,
+                "ADDON_MARKET": b(m["enabled"]), "ADDON_RESTOCK_MINUTES": str(m["restock_minutes"]),
+                "ADDON_BUYBACK": b(m["buyback"]), "ADDON_BUYBACK_MINUTES": str(m["buyback_minutes"]),
+                "ADDON_EXCHANGES": ",".join(str(x) for x in m["exchanges"]),
+                "ADDON_REGENT": b(r["enabled"]), "ADDON_REGENT_SIDE": r["side"], "ADDON_REGENT_RATE": str(r["rate"]),
+                "ADDON_REGENT_MINUTES": str(r["turn_minutes"]), "ADDON_REGENT_WIN": b(r["win_terms"]),
+                "ADDON_REGENT_ONLY_PLAYERS": b(r["only_with_players"])}
+
+    def _addons_run(self, argv: list[str], timeout: int = 900, capture: bool = False):
         try:
             res = subprocess.run(["bash", os.path.join(self.scripts, "addons.sh"), self.base, *argv],
-                                 env=self.env, capture_output=True, text=True, timeout=timeout)
+                                 env=self._addons_env(), capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             say(f"addons {' '.join(argv)} did not finish within {timeout}s", "ERROR", "addons")
-            return 124
+            return (124, "") if capture else 124
+        if capture:
+            for line in res.stderr.splitlines():
+                if line.strip():
+                    say(line.strip(), "WARN", "addons")
+            return res.returncode, res.stdout
         for line in (res.stdout + res.stderr).splitlines():
             line = line.strip()
             if line:
@@ -716,22 +737,42 @@ class Supervisor:
 
     def _addons_command(self, argv: list[str]) -> None:
         with self._addons_lock:
-            if tuple(argv[:2]) in self.ADDON_WRITES and not self.backup():
+            if argv[0] in self.ADDON_WRITES and not self.backup():
                 say("backup failed — addons command not run", "ERROR", "addons")
                 return
             self._addons_run(argv)
 
     def _addons_tick(self) -> None:
-        """Once a minute: Regent turns and scheduled market reseed/buyback (all off by default)."""
+        """Once a minute: apply [market] / [landsraad_bot], Landsraad turns, restock and buyback."""
         now = time.time()
         if now - self._addons_last < 60 or self._addons_lock.locked():
             return
         self._addons_last = now
+        marker = os.path.join(self.base, "server", "state", "addons-activated")
 
         def work():
             with self._addons_lock:
+                if not os.path.exists(marker):
+                    env = self._addons_env()
+                    if env["ADDON_MARKET"] == "1" or env["ADDON_REGENT"] == "1" or env["ADDON_BUYBACK"] == "1":
+                        say("NPC market / Landsraad bot: first start — backing up the database before they touch it", tag="addons")
+                        if not self.backup():
+                            return  # retried next minute
+                        with open(marker, "w") as fh:
+                            fh.write(time.strftime("%Y-%m-%d %H:%M:%S\n"))
                 self._addons_run(["tick"], timeout=600)
         threading.Thread(target=work, daemon=True, name="addons-tick").start()
+
+    def addons_view(self) -> dict:
+        """Web panel: the market and Landsraad bot's state, as addons.sh status-json reports it."""
+        if self.state != "running":
+            return {"running": False, "state": self.state}
+        rc, out = self._addons_run(["status-json"], timeout=60, capture=True)
+        try:
+            data = json.loads(out.strip().splitlines()[-1]) if rc == 0 and out.strip() else {}
+        except (ValueError, IndexError):
+            data = {}
+        return {"running": True, **data} if data else {"running": True, "error": "status unavailable — see the Console"}
 
     # ------------------------------------------------------------ schedule
     def _schedule_tick(self) -> None:

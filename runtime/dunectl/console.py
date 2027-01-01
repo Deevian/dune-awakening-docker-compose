@@ -29,8 +29,10 @@ Commands (type them in this console, or add them to a Pterodactyl Schedule):
   ports                      which ports to allocate and forward
   logs verbose|quiet         show all service output, or just warnings
   admin <op> [args...]       run a raw game operation (advanced)
-  addons [help|status|...]   NPC Exchange stock + buyback, simulated Landsraad
-                             (off until enabled — `addons help`)"""
+  addons status              the NPC market and Landsraad bot (they run by
+                             themselves; settings: [market], [landsraad_bot])
+  addons restock|buyback     restock the Exchanges / buy cheap listings now
+  addons preview             the Landsraad bot's next turn"""
 
 DURATION = re.compile(r"^(\d+)\s*(s|sec|secs|m|min|mins|h|hr|hrs)?$", re.I)
 

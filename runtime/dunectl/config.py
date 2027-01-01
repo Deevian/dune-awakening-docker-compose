@@ -60,7 +60,12 @@ BOUNDS = {
     ("advanced", "game_down_grace"): (15, 3600),
     ("advanced", "core_down_grace"): (5, 3600),
     ("advanced", "max_auto_restarts"): (0, 20),
+    ("market", "restock_minutes"): (10, 10080),
+    ("market", "buyback_minutes"): (10, 1440),
+    ("landsraad_bot", "turn_minutes"): (1, 1440),
 }
+LANDSRAAD_SIDES = ("Both", "Atreides", "Harkonnen")
+LANDSRAAD_RATES = (2, 4, 8, 12, 20)  # the only rates Regent's database constraint accepts
 DURATION_RE = re.compile(r"^\d+[smh]$")
 MAP_RE = re.compile(r"^[A-Za-z0-9_]+$")
 # Startup tab variables that, when not empty, override [instances] in dune.toml
@@ -197,6 +202,15 @@ def validate(user: dict, text: str, schema: dict, ini_normalize) -> tuple[dict, 
     for p in base["gameplay"]["pvp_partitions"]:
         if not isinstance(p, int) or isinstance(p, bool) or p < 1:
             problems.append(f"{where('gameplay', 'pvp_partitions')}`pvp_partitions` must hold partition numbers, e.g. [8, 101]")
+            break
+    bot = base["landsraad_bot"]
+    if bot["side"] not in LANDSRAAD_SIDES:
+        problems.append(f"{where('landsraad_bot', 'side')}`side` must be one of {', '.join(LANDSRAAD_SIDES)}")
+    if bot["rate"] not in LANDSRAAD_RATES:
+        problems.append(f"{where('landsraad_bot', 'rate')}`rate` must be one of {', '.join(map(str, LANDSRAAD_RATES))}")
+    for x in base["market"]["exchanges"]:
+        if not isinstance(x, int) or isinstance(x, bool) or x < 1:
+            problems.append(f"{where('market', 'exchanges')}`exchanges` must hold Exchange ids, e.g. [2, 5] (empty = all)")
             break
     if not isinstance(base["gameplay"]["deep_desert_picker_routing"], bool):
         problems.append(f"{where('gameplay', 'deep_desert_picker_routing')}`deep_desert_picker_routing` must be true/false")

@@ -12,7 +12,7 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-IMAGE = "ghcr.io/ecdemic-afk/dune-awakening-ptero:latest"  # built by .github/workflows/image.yml
+IMAGE = "ghcr.io/deevian/dune-awakening-ptero:latest"  # built by .github/workflows/image.yml
 
 VARIABLES = [
     ("Self-Host Service Token", "DUNE_TOKEN", "",

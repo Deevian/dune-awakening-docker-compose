@@ -185,6 +185,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(200, {"text": app.config_text()})
         if path == "/api/config/form":
             return self._json(200, app.config_form())
+        if path == "/api/addons":
+            return self._json(200, app.addons_view())
         if path.startswith("/api/info/"):
             try:
                 return self._json(200, app.panel_info(path[len("/api/info/"):]))

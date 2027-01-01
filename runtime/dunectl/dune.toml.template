@@ -81,6 +81,43 @@ pvp_partitions = []
 # Let players actually land in the Deep Desert instance they pick.
 deep_desert_picker_routing = true
 
+[market]
+# NPC Exchange (ported from Red-Blink's console): the in-game CHOAM broker
+# lists ~3,650 items on every Exchange at fixed prices, like single-player's
+# Exchange vendor. Runs by itself; turning it off removes the bot's listings.
+# An Exchange exists once a player has opened an Exchange terminal.
+
+# Run the NPC market (off removes the bot's listings).
+enabled = true
+# Restock the bot's listings every this many minutes (bought items come back).
+restock_minutes = 60
+# Buy players' listings priced at or below 60% of the bot's price (never above
+# a native vendor's price); the seller is paid through the Exchange as usual.
+buyback = true
+buyback_minutes = 30
+# Exchange ids to stock, e.g. [2, 5]. Empty = every Exchange.
+exchanges = []
+
+[landsraad_bot]
+# Simulated Landsraad (Regent, from DST): every turn each side below adds up to
+# `rate` % of a task's goal to up to three revealed tasks, building and blocking
+# lines of five; some turns are idle, some are bursts. Only faction totals
+# change: no player earns anything from it.
+
+# Run the Landsraad bot (off pauses it; its history is kept).
+enabled = true
+# Both, Atreides or Harkonnen.
+side = "Both"
+# % of a task's goal per turn: 2, 4, 8, 12 or 20.
+rate = 8
+# Minutes per turn.
+turn_minutes = 15
+# May the bot capture the fifth house of a line and so win the term for its
+# side? Off: only players can win a term; the bot stops one house short.
+win_terms = false
+# Play only while someone is online (off: the board also moves overnight).
+only_with_players = true
+
 [updates]
 # Countdown players see before an `update` or `restart` (minutes) when
 # someone is online. Nobody online = no wait.
