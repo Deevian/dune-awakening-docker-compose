@@ -284,8 +284,8 @@ static int pending(int64_t id, int64_t *a, int64_t *b) {
 
 static PGconn *wconn;
 static int wwarned;
-static void flush_batch(struct rec *batch, int n) {
-    if (!n || pg_ready(&wconn, &wwarned)) return;
+static void flush_batch(PGconn **conn, int *warned, struct rec *batch, int n) {
+    if (!n || pg_ready(conn, warned)) return;
     char *sql = malloc((size_t)n * 64 + 256);
     if (!sql) return;
     size_t o = (size_t)sprintf(sql, "INSERT INTO ptero_addons.offline_sim (actor_id, game_time, unix_time) VALUES ");
@@ -294,8 +294,8 @@ static void flush_batch(struct rec *batch, int n) {
                              (long long)batch[i].id, (long long)batch[i].a, (long long)batch[i].b);
     sprintf(sql + o, " ON CONFLICT (actor_id) DO UPDATE SET game_time = EXCLUDED.game_time,"
                      " unix_time = EXCLUDED.unix_time, updated_at = now()");
-    PGresult *r = pq.exec(wconn, sql);
-    if (!r || pq.resultStatus(r) != PGRES_COMMAND_OK) say("saving %d base(s) failed: %s", n, pq.errmsg(wconn));
+    PGresult *r = pq.exec(*conn, sql);
+    if (!r || pq.resultStatus(r) != PGRES_COMMAND_OK) say("saving %d base(s) failed: %s", n, pq.errmsg(*conn));
     if (r) pq.clear(r);
     free(sql);
 }
@@ -316,7 +316,7 @@ static void *writer(void *arg) {
         int n = qlen;
         memcpy(batch, queue, (size_t)n * sizeof *batch);
         pthread_mutex_unlock(&qlock);
-        flush_batch(batch, n);
+        flush_batch(&wconn, &wwarned, batch, n);
         /* drop what was written, keep anything newer queued meanwhile */
         pthread_mutex_lock(&qlock);
         int k = 0;
@@ -330,6 +330,20 @@ static void *writer(void *arg) {
         pthread_mutex_unlock(&qlock);
     }
     return NULL;
+}
+
+/* Write whatever is queued right now, on its own connection (used at exit). */
+static void flush_now(void) {
+    static struct rec batch[QCAP];
+    pthread_mutex_lock(&qlock);
+    int n = qlen;
+    memcpy(batch, queue, (size_t)n * sizeof *batch);
+    qlen = 0;
+    pthread_mutex_unlock(&qlock);
+    PGconn *c = NULL;
+    int w = 0;
+    flush_batch(&c, &w, batch, n);
+    if (c) pq.finish(c);
 }
 
 static PGconn *rconn;
@@ -398,10 +412,83 @@ static get_fn_t orig_get;
 static set_fn_t orig_set;
 static long n_found, n_missing, n_saved;
 
+/* ---- "simulated up to now": periodic and at shutdown ------------------------
+ * The game only saves a base's (game clock, unix time) when its power setup
+ * changes, so a catch-up after a restart would also count the time the map ran
+ * live since then. Every base this map server has loaded or saved is therefore
+ * stamped "simulated up to now" every REFRESH seconds and when the process exits.
+ * The game clock is global to the map: the newest pair the game itself handed
+ * to Set is the reference, advanced 1:1 with real time. */
+#define KCAP 8192
+static int64_t known_ids[KCAP];
+static int nknown;
+static int64_t ref_game, ref_unix;
+static int have_ref;
+static pthread_mutex_t klock = PTHREAD_MUTEX_INITIALIZER;
+
+static void note_base(int64_t id) {
+    pthread_mutex_lock(&klock);
+    int i;
+    for (i = 0; i < nknown && known_ids[i] != id; i++) ;
+    if (i == nknown && nknown < KCAP) known_ids[nknown++] = id;
+    pthread_mutex_unlock(&klock);
+}
+
+static void note_clock(int64_t game_time, int64_t unix_time) {
+    pthread_mutex_lock(&klock);
+    if (have_ref && unix_time - ref_unix >= 120) {
+        double rate = (double)(game_time - ref_game) / (double)(unix_time - ref_unix);
+        if (rate < 0.95 || rate > 1.05)
+            say("the game clock moved %.2f s per real second over the last %lld s (expected 1.00)",
+                rate, (long long)(unix_time - ref_unix));
+    }
+    if (!have_ref) say("game clock reference: %lld at %lld", (long long)game_time, (long long)unix_time);
+    ref_game = game_time;
+    ref_unix = unix_time;
+    have_ref = 1;
+    pthread_mutex_unlock(&klock);
+}
+
+/* Queue "simulated up to now" for every known base; returns how many. */
+static int refresh_all(const char *why) {
+    pthread_mutex_lock(&klock);
+    if (!have_ref) {
+        pthread_mutex_unlock(&klock);
+        if (nknown) say("%s: no game clock reference yet (the game has not saved a base since start); not stamping", why);
+        return 0;
+    }
+    int64_t now = (int64_t)time(NULL), game_now = ref_game + (now - ref_unix);
+    int n = nknown;
+    static int64_t ids[KCAP];
+    memcpy(ids, known_ids, (size_t)n * sizeof *ids);
+    pthread_mutex_unlock(&klock);
+    for (int i = 0; i < n; i++) enqueue(ids[i], game_now, now);
+    if (n) say("%s: %d base(s) marked simulated up to now (game clock %lld)", why, n, (long long)game_now);
+    return n;
+}
+
+static int refresh_secs = 300;
+static void *refresher(void *arg) {
+    (void)arg;
+    for (;;) {
+        sleep((unsigned)refresh_secs);
+        refresh_all("every 5 min");
+    }
+    return NULL;
+}
+
+static int active;
+static void flush_now(void);
+__attribute__((destructor)) static void offline_sim_fini(void) {
+    if (!active) return;
+    if (refresh_all("shutdown")) flush_now();
+}
+
 static void *my_get(void *ret, void *self, int64_t id) {
     void *r = orig_get(ret, self, id);
     char *task = *(char **)ret;
     if (task) remember(task, id);
+    note_base(id);
     say("base %lld: the game asked for its saved data (task %s, stub %s)", (long long)id,
         task ? (*(void **)task ? "pending" : "finished") : "missing",
         task && *(void **)(task + plan.err_slot) ? "failed as expected" : "did not fail");
@@ -409,7 +496,13 @@ static void *my_get(void *ret, void *self, int64_t id) {
 }
 
 static void *my_set(void *ret, void *self, int64_t id, int64_t game_time, int64_t unix_time) {
-    if (unix_time > 0) enqueue(id, game_time, unix_time);
+    if (unix_time > 0) {
+        enqueue(id, game_time, unix_time);
+        note_base(id);
+        int64_t now = (int64_t)time(NULL);
+        if (unix_time <= now + 300 && unix_time > now - 86400 && game_time >= 0)
+            note_clock(game_time, unix_time);  /* only a plausible, current pair is a reference */
+    }
     if (++n_saved == 1) say("first base saved (id %lld); saving goes to ptero_addons.offline_sim", (long long)id);
     return orig_set(ret, self, id, game_time, unix_time);
 }
@@ -555,6 +648,10 @@ __attribute__((constructor)) static void offline_sim_init(void) {
     pthread_t th;
     if (pthread_create(&th, NULL, writer, NULL)) { say("could not start the writer thread: off"); return; }
     pthread_detach(th);
+    const char *rs = getenv("DUNE_OFFLINE_SIM_REFRESH");
+    if (rs && atoi(rs) >= 10) refresh_secs = atoi(rs);
+    if (pthread_create(&th, NULL, refresher, NULL)) { say("could not start the refresh thread: off"); return; }
+    pthread_detach(th);
 
     /* apply: vtable first (harmless alone), then the hook, then the gates */
     orig_get = (get_fn_t)*gslot;
@@ -585,6 +682,7 @@ __attribute__((constructor)) static void offline_sim_init(void) {
         struct patch *p = &plan.patches[i];
         if (write_code(bias + p->va, p->repl, p->len)) say("could not remove gate %d (%s)", i, strerror(errno));
     }
+    active = 1;
     say("on: %d dedicated-server exits removed, %d fetch result reads hooked, base data kept in ptero_addons.offline_sim",
         plan.npatches, plan.nhooks);
 }

@@ -147,8 +147,13 @@ and brings it back, without changing the game files:
 - saving and loading that data go to a table, `ptero_addons.offline_sim`;
 - the three dedicated-server checks (base loaded, fuel/water, crafting) are
   skipped, in memory;
-- a base with no saved data yet is not simulated (its first save happens the
-  next time its fuel state changes).
+- the game only saves that data when a base's power setup changes (fuel added,
+  a building placed), so the library also stamps every base its map has loaded
+  "simulated up to now" every 5 minutes and when the map server exits: a
+  catch-up covers the time the map was really down (at most 5 minutes more if
+  a map server is killed outright);
+- a base with no saved data yet is not simulated until one of those stamps or
+  saves gives it some.
 
 At each boot `offline_sim_plan.py` finds every location it touches *by
 meaning* in the installed build (and the library checks each byte again); if a

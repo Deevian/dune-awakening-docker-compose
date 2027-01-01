@@ -223,6 +223,21 @@ int main(void) {
     assert(load(t6) == 100);
     printf("ok   a task is only matched to its base once\n");
 
+    /* 6b. "simulated up to now": every known base, from the newest plausible clock reference */
+    assert(have_ref && ref_game == 222222 && ref_unix == now - 60);  /* the future save was not used */
+    my_get(&ret, NULL, id + 5);                                      /* a base with no row yet */
+    load(stub_task);
+    sleep(1);
+    int64_t t_refresh = (int64_t)time(NULL);
+    assert(refresh_all("test") >= 2);
+    flush_now();
+    int64_t ga = 0, ub = 0;
+    assert(lookup(id + 5, &ga, &ub));                                /* now has a row */
+    assert(ub >= t_refresh && ub <= t_refresh + 1);
+    assert(ga == 222222 + (ub - (now - 60)));
+    assert(lookup(id, &ga, &ub) && ub >= t_refresh && ga == 222222 + (ub - (now - 60)));
+    printf("ok   refresh stamps every known base (also one without a row) at the reference clock + elapsed\n");
+
     /* 7. the row really is in Postgres */
     PGconn *c = NULL; int w = 0;
     assert(pg_ready(&c, &w) == 0);
@@ -230,10 +245,10 @@ int main(void) {
     snprintf(q, sizeof q, "SELECT game_time FROM ptero_addons.offline_sim WHERE actor_id = %lld", (long long)id);
     PGresult *r = pq.exec(c, q);
     assert(r && pq.resultStatus(r) == PGRES_TUPLES_OK && pq.ntuples(r) == 1);
-    assert(!strcmp(pq.getvalue(r, 0, 0), "222222"));
+    assert(atoll(pq.getvalue(r, 0, 0)) >= 222222);
     pq.clear(r);
     snprintf(q, sizeof q, "DELETE FROM ptero_addons.offline_sim WHERE actor_id BETWEEN %lld AND %lld",
-             (long long)id, (long long)id + 2);
+             (long long)id, (long long)id + 5);
     pq.clear(pq.exec(c, q));
     printf("ok   row stored in ptero_addons.offline_sim\n");
     printf("all tests passed\n");
