@@ -52,6 +52,31 @@ __asm__(
     "3: mov $-1, %rax\n"
     "2: pop %r15\n  pop %r14\n  pop %r13\n  pop %r12\n  pop %rbx\n  ret\n");
 
+/* W's inline copy: frame in r15, task in r12 (the lea needs a SIB byte) */
+extern long probe2(void *holder);
+extern char probe2_site[];
+__asm__(
+    ".text\n.globl probe2\n.type probe2,@function\nprobe2:\n"
+    "  push %rbx\n  push %r12\n  push %r13\n  push %r14\n  push %r15\n"
+    "  mov %rdi, %r15\n"
+    "  mov $0x1111, %rcx\n  mov $0x5555, %r9\n  movq $0x9999, -64(%rsp)\n"
+    ".globl probe2_site\nprobe2_site:\n"
+    "  .byte 0x4d,0x8b,0x67,0x78\n"        /* mov r12, [r15+0x78] */
+    "  .byte 0x49,0x8d,0x7c,0x24,0x20\n"   /* lea rdi, [r12+0x20] */
+    "  xor %rbx, %rbx\n"
+    "  cmp $0x1111, %rcx\n  setne %bl\n  mov %rbx, %r13\n"
+    "  cmp $0x5555, %r9\n  setne %bl\n  or %rbx, %r13\n"
+    "  cmpq $0x9999, -64(%rsp)\n  setne %bl\n  or %rbx, %r13\n"
+    "  lea 0x20(%r12), %rax\n  cmp %rax, %rdi\n  setne %bl\n  or %rbx, %r13\n"
+    "  cmp $0, %r13\n  jne 3f\n"
+    "  call fake_errcheck\n"
+    "  test %al, %al\n  jne 1f\n"
+    "  .byte 0x45,0x0f,0xb6,0x7c,0x24,0x50\n"  /* movzx r15d, byte ptr [r12+0x50] */
+    "  mov %r15, %rax\n  jmp 2f\n"
+    "1: mov $100, %rax\n  jmp 2f\n"
+    "3: mov $-1, %rax\n"
+    "2: pop %r15\n  pop %r14\n  pop %r13\n  pop %r12\n  pop %rbx\n  ret\n");
+
 /* an error object like the stub's: virtual slot 1 deletes it */
 static int destroyed;
 static void err_dtor0(void *self) { (void)self; }
@@ -77,10 +102,11 @@ static void *fake_set(void *ret, void *self, int64_t id, int64_t a, int64_t b) {
     return ret;
 }
 
+static int via_inline;  /* 0: the callback's copy, 1: W's inline copy */
 static long load(char *task) {
     char holder[0x100] = {0};
     *(char **)(holder + 0x78) = task;
-    return probe(holder);
+    return via_inline ? probe2(holder) : probe(holder);
 }
 
 static void wait_flushed(void) {
@@ -102,9 +128,9 @@ int main(void) {
     /* the plan as the game has it, pointed at the probe */
     plan.r_found = 0x50; plan.r_a = 0x58; plan.r_b = 0x60;
     plan.err_slot = 0x40; plan.err_extra = 0x48;
-    plan.task_reg = 15;
-    plan.hook_len = 8;
-    memcpy(plan.hook_bytes, probe_site, 8);
+    struct hook h1 = {(uintptr_t)probe_site, {0}, 8, 15}, h2 = {(uintptr_t)probe2_site, {0}, 9, 12};
+    memcpy(h1.bytes, probe_site, 8);
+    memcpy(h2.bytes, probe2_site, 9);
     orig_get = fake_get;
     orig_set = fake_set;
 
@@ -115,8 +141,9 @@ int main(void) {
     *(void **)(t0 + 0x40) = make_error();
     assert(load(t0) == 100);
 
-    assert(install_hook((uintptr_t)probe_site) == 0);
-    assert(memcmp(probe_site, plan.hook_bytes, 8) != 0);  /* now a jmp */
+    via_inline = 1; assert(load(t0) == 100); via_inline = 0;
+    assert(install_hook(h1.va, &h1) == 0 && install_hook(h2.va, &h2) == 0);
+    assert(memcmp(probe_site, h1.bytes, 8) != 0 && memcmp(probe2_site, h2.bytes, 9) != 0);  /* now jmps */
 
     pthread_t th;
     assert(pthread_create(&th, NULL, writer, NULL) == 0);
@@ -155,6 +182,20 @@ int main(void) {
     assert(destroyed == 1 && *(void **)(stub_task + 0x40) == NULL && *(void **)(stub_task + 0x48) == NULL);
     assert(*(int64_t *)(stub_task + 0x58) == 123456 && *(int64_t *)(stub_task + 0x60) == now - 3600);
     printf("ok   saved base: error cleared, found with game 123456, unix now-3600\n");
+
+    /* 3b. the same through W's inline copy (task in r12) */
+    via_inline = 1;
+    destroyed = 0;
+    my_get(&ret, NULL, id);
+    assert(load(stub_task) == 1 && destroyed == 1 && *(int64_t *)(stub_task + 0x58) == 123456);
+    stub_fails = 0;                          /* the real stub: no error, "found" with zeros */
+    my_get(&ret, NULL, id + 3);
+    assert(load(stub_task) == 0);            /* no data: not found, never a zero-timestamp catch-up */
+    my_get(&ret, NULL, id);
+    assert(load(stub_task) == 1 && *(int64_t *)(stub_task + 0x60) == now - 3600);
+    stub_fails = 1;
+    via_inline = 0;
+    printf("ok   W's inline copy (r12, SIB) is hooked the same way; registers intact\n");
 
     /* 4. a newer save wins, also while still queued */
     my_set(&ret, NULL, id, 222222, now - 60);

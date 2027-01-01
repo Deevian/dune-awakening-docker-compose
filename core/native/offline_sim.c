@@ -47,6 +47,7 @@
 
 #define GAME_EXE "DuneSandboxServer-Linux-Shipping"
 #define MAX_PATCHES 16
+#define MAX_HOOKS 4
 #define MAX_PATCH_LEN 16
 #ifndef OFFLINE_SIM_FIRST_CONNECT_DELAY
 #define OFFLINE_SIM_FIRST_CONNECT_DELAY 10
@@ -69,14 +70,15 @@ static void say(const char *fmt, ...) {
 
 /* ---- plan ----------------------------------------------------------------- */
 struct patch { uintptr_t va; size_t len; unsigned char orig[MAX_PATCH_LEN], repl[MAX_PATCH_LEN]; };
+struct hook { uintptr_t va; unsigned char bytes[16]; size_t len; int task_reg; };
 static struct {
     char vtable[128];
     uintptr_t get_slot, get_fn, set_slot, set_fn;
     uintptr_t r_found, r_a, r_b;
-    uintptr_t hook_va; unsigned char hook_bytes[16]; size_t hook_len; int task_reg;
+    struct hook hooks[MAX_HOOKS]; int nhooks;
     uintptr_t err_slot, err_extra;
     struct patch patches[MAX_PATCHES]; int npatches;
-    int have_get, have_set, have_result, have_hook, have_error;
+    int have_get, have_set, have_result, have_error;
 } plan;
 
 static int unhex(const char *s, unsigned char *out, size_t max, size_t *len) {
@@ -112,11 +114,12 @@ static int read_plan(const char *path) {
             plan.have_result = sscanf(v, "%li:%li:%li", (long *)&plan.r_found, (long *)&plan.r_a, (long *)&plan.r_b) == 3;
         } else if (!strcmp(k, "hook")) {
             char hx[40]; size_t n;
-            if (sscanf(v, "%li:%39[0-9a-f]:%d", (long *)&plan.hook_va, hx, &plan.task_reg) == 3 &&
-                !unhex(hx, plan.hook_bytes, sizeof plan.hook_bytes, &n) && n >= 5 &&
-                plan.task_reg >= 0 && plan.task_reg < 16) {
-                plan.hook_len = n;
-                plan.have_hook = 1;
+            struct hook *h = &plan.hooks[plan.nhooks];
+            if (plan.nhooks < MAX_HOOKS &&
+                sscanf(v, "%li:%39[0-9a-f]:%d", (long *)&h->va, hx, &h->task_reg) == 3 &&
+                !unhex(hx, h->bytes, sizeof h->bytes, &n) && n >= 5 && h->task_reg >= 0 && h->task_reg < 16) {
+                h->len = n;
+                plan.nhooks++;
             }
         } else if (!strcmp(k, "error")) {
             plan.have_error = sscanf(v, "%li:%li", (long *)&plan.err_slot, (long *)&plan.err_extra) == 2;
@@ -131,7 +134,7 @@ static int read_plan(const char *path) {
         }
     }
     fclose(f);
-    if (!plan.vtable[0] || !plan.have_get || !plan.have_set || !plan.have_result || !plan.have_hook || !plan.have_error || !plan.npatches) {
+    if (!plan.vtable[0] || !plan.have_get || !plan.have_set || !plan.have_result || !plan.nhooks || !plan.have_error || !plan.npatches) {
         say("plan %s is incomplete: off", path);
         return -1;
     }
@@ -456,9 +459,9 @@ void offline_sim_fill(char *task) {
 
 /* trampoline: replay the original bytes (they load the task register), save the
  * caller-saved registers, call offline_sim_fill(task), restore, jump back. */
-static int build_trampoline(unsigned char *t, uintptr_t back) {
+static int build_trampoline(unsigned char *t, const struct hook *h, uintptr_t back) {
     unsigned char *p = t;
-    memcpy(p, plan.hook_bytes, plan.hook_len); p += plan.hook_len;
+    memcpy(p, h->bytes, h->len); p += h->len;
     static const unsigned char save[] = {
         0x48, 0x8d, 0x64, 0x24, 0x80,  /* lea rsp, [rsp-0x80]: step over the red zone */
         0x55,                   /* push rbp */
@@ -469,9 +472,9 @@ static int build_trampoline(unsigned char *t, uintptr_t back) {
     };
     memcpy(p, save, sizeof save); p += sizeof save;
     /* mov rdi, <task reg> : REX.W (+B) 89 /r, modrm 11 reg rdi */
-    *p++ = (unsigned char)(0x48 | (plan.task_reg >= 8 ? 4 : 0));
+    *p++ = (unsigned char)(0x48 | (h->task_reg >= 8 ? 4 : 0));
     *p++ = 0x89;
-    *p++ = (unsigned char)(0xC0 | ((plan.task_reg & 7) << 3) | 7);
+    *p++ = (unsigned char)(0xC0 | ((h->task_reg & 7) << 3) | 7);
     /* movabs rax, offline_sim_fill ; call rax */
     *p++ = 0x48; *p++ = 0xB8;
     uintptr_t fn = (uintptr_t)&offline_sim_fill;
@@ -494,11 +497,11 @@ static int build_trampoline(unsigned char *t, uintptr_t back) {
     return (int)(p - t);
 }
 
-/* Jump from `at` (the plan.hook_len bytes there) to a trampoline near it; 0 on success. */
-static int install_hook(uintptr_t at) {
+/* Jump from `at` (the h->len bytes there) to a trampoline near it; 0 on success. */
+static int install_hook(uintptr_t at, const struct hook *h) {
     unsigned char *tramp = alloc_near(at, 4096);
     if (!tramp) { say("no memory near the game code for the trampoline"); return -1; }
-    if (build_trampoline(tramp, at + plan.hook_len) < 0 || set_prot(tramp, 4096, PROT_READ | PROT_EXEC)) {
+    if (build_trampoline(tramp, h, at + h->len) < 0 || set_prot(tramp, 4096, PROT_READ | PROT_EXEC)) {
         munmap(tramp, 4096);
         return -1;
     }
@@ -507,7 +510,7 @@ static int install_hook(uintptr_t at) {
     jmp[0] = 0xE9;
     int32_t rel = (int32_t)((intptr_t)tramp - (intptr_t)(at + 5));
     memcpy(jmp + 1, &rel, 4);
-    return write_code(at, jmp, plan.hook_len);
+    return write_code(at, jmp, h->len);
 }
 
 /* ---- setup ----------------------------------------------------------------- */
@@ -536,10 +539,11 @@ __attribute__((constructor)) static void offline_sim_init(void) {
             return;
         }
     }
-    if (memcmp((void *)(bias + plan.hook_va), plan.hook_bytes, plan.hook_len)) {
-        say("load callback at %#lx is not the expected code: off", (unsigned long)plan.hook_va);
-        return;
-    }
+    for (int i = 0; i < plan.nhooks; i++)
+        if (memcmp((void *)(bias + plan.hooks[i].va), plan.hooks[i].bytes, plan.hooks[i].len)) {
+            say("fetch result read at %#lx is not the expected code: off", (unsigned long)plan.hooks[i].va);
+            return;
+        }
     char *vt = dlsym(RTLD_DEFAULT, plan.vtable);
     if (!vt) { say("%s not found: off", plan.vtable); return; }
     void **slots = (void **)(vt + 0x10);
@@ -562,7 +566,11 @@ __attribute__((constructor)) static void offline_sim_init(void) {
     set_prot(gslot, sizeof(void *), PROT_READ);
     set_prot(sslot, sizeof(void *), PROT_READ);
 
-    if (install_hook(bias + plan.hook_va)) {
+    int hooked = 0;
+    while (hooked < plan.nhooks && !install_hook(bias + plan.hooks[hooked].va, &plan.hooks[hooked])) hooked++;
+    if (hooked < plan.nhooks) {
+        /* undo the hooks already placed: a half-hooked load path must never run un-gated */
+        for (int i = 0; i < hooked; i++) write_code(bias + plan.hooks[i].va, plan.hooks[i].bytes, plan.hooks[i].len);
         /* put the stubs back: without the hook nothing may reach the callback un-gated */
         set_prot(gslot, sizeof(void *), PROT_READ | PROT_WRITE);
         set_prot(sslot, sizeof(void *), PROT_READ | PROT_WRITE);
@@ -577,5 +585,6 @@ __attribute__((constructor)) static void offline_sim_init(void) {
         struct patch *p = &plan.patches[i];
         if (write_code(bias + p->va, p->repl, p->len)) say("could not remove gate %d (%s)", i, strerror(errno));
     }
-    say("on: %d dedicated-server exits removed, base data kept in ptero_addons.offline_sim", plan.npatches);
+    say("on: %d dedicated-server exits removed, %d fetch result reads hooked, base data kept in ptero_addons.offline_sim",
+        plan.npatches, plan.nhooks);
 }

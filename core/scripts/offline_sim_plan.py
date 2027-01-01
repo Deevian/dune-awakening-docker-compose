@@ -59,7 +59,7 @@ from array import array
 
 CVAR = "dw.SingleplayerOfflineSimEnabled"
 VTABLE_SYM = "_ZTV28FTotemDatabaseInterfacePgsql"
-PLAN_VERSION = 3
+PLAN_VERSION = 4
 
 
 class Shape(Exception):
@@ -236,6 +236,41 @@ def dedicated_check(e: Elf, g) -> list:
     return jumps
 
 
+def fetch_sites(e: Elf, fn: int, body: bytes) -> list:
+    """`mov task,[frame+d8]; lea rdi,[task+D]; call errcheck` followed by a read of
+    byte [task+0x50] (and [task+0x58], [task+0x60]), any registers.
+
+    The first two instructions (8-9 bytes, no RIP addressing) are what the library
+    replays in its trampoline before filling in the result."""
+    out = []
+    mov = re.compile(rb"([\x48\x49\x4c\x4d])\x8b([\x40-\x7f])(.)", re.DOTALL)
+    for m in mov.finditer(body):
+        rex, modrm = m.group(1)[0], m.group(2)[0]
+        if modrm & 7 == 4:
+            continue  # SIB frame base: not replayable as-is by this pattern
+        task = ((modrm >> 3) & 7) + (8 if rex & 4 else 0)
+        lea = bytes([0x49 if task >= 8 else 0x48, 0x8D, 0x78 | (task & 7)]) + (b"\x24" if task & 7 == 4 else b"")
+        i = m.end()
+        if body[i:i + len(lea)] != lea:
+            continue
+        j = i + len(lea) + 1  # disp8
+        if body[j:j + 1] != b"\xe8":
+            continue
+        lea_disp = body[j - 1]
+        callee = fn + j + 5 + struct.unpack_from("<i", body, j + 1)[0]
+        after = body[j + 5:j + 5 + 0x60]
+        sib = b"\x24" if task & 7 == 4 else b""
+        rexb = b"[\x45\x44]" if task >= 8 else b"[\x40-\x44]?"
+        reads = [rexb + b"\x0f\xb6" + b"[" + b"".join(re.escape(bytes([0x40 | (r << 3) | (task & 7)])) for r in range(8)) + b"]" + re.escape(sib) + b"\x50"]
+        for off in (0x58, 0x60):
+            reads.append(b"[\x48-\x4f]\x8b[" + b"".join(re.escape(bytes([0x40 | (r << 3) | (task & 7)])) for r in range(8)) + b"]" + re.escape(sib) + re.escape(bytes([off])))
+        if not all(re.search(r, after, re.DOTALL) for r in reads):
+            continue
+        out.append({"at": fn + m.start(), "bytes": body[m.start():j], "task_reg": task,
+                    "lea_disp": lea_disp, "errcheck": callee})
+    return out
+
+
 def cvar_flag(e: Elf) -> int:
     names = e.find_string(CVAR + "\0", "utf-16-le")
     if len(names) != 1:
@@ -284,47 +319,29 @@ def plan(e: Elf) -> dict:
     if callback is None:
         raise Shape("fetch callback not found")
     cb, _, body = callback
-    # The task register: the one `movzx r32, byte ptr [task+0x50]` that reads "found".
-    reads = [m for m in re.finditer(rb"([\x44\x45])\x0f\xb6([\x40-\x7f])\x50", body, re.DOTALL)
-             if m.group(2)[0] & 7 != 4]
-    if len(reads) != 1:
-        raise Shape(f"callback reads the fetch result flag {len(reads)} times")
-    task_reg = (reads[0].group(2)[0] & 7) + (8 if reads[0].group(1)[0] & 1 else 0)
-    # ... and reads both timestamps from the same register: `mov r64, [task+0x58]` / `[task+0x60]`
-    rexes = b"".join(re.escape(bytes([0x48 | (4 if r >= 8 else 0) | (1 if task_reg >= 8 else 0)])) for r in (0, 8))
-    modrm = b"".join(re.escape(bytes([0x40 | (r << 3) | (task_reg & 7)])) for r in range(8))
-    for off in (0x58, 0x60):
-        if not re.search(b"[" + rexes + b"]\\x8b[" + modrm + b"]" + re.escape(bytes([off])), body):
-            raise Shape(f"callback does not read result +{off:#x}")
-    # The hook site is *before* the "did the fetch fail?" check: the Pgsql stub returns a
-    # "not implemented" error, so the callback never reaches the reads above. It is
-    #   mov task, [reg+disp8]          (4 bytes, REX.W, ModRM mod=01, no SIB)
-    #   lea rdi, [task+D]              (4 bytes)
-    #   call errcheck                  -> errcheck reads the error pointer at [rdi+0x20]
-    # offline_sim.so replays the 8 bytes, fills in the result (clearing the error the way
-    # errcheck disposes of it), and returns to the call.
-    tr = task_reg & 7
-    mov = bytes([0x4C if task_reg >= 8 else 0x48, 0x8B])
-    lea = bytes([0x49 if task_reg >= 8 else 0x48, 0x8D, 0x78 | tr])
-    pat = re.compile(re.escape(mov) + rb"([\x40-\x7f])(.)" + re.escape(lea) + rb"(.)\xe8(....)", re.DOTALL)
-    sites = [m for m in pat.finditer(body) if (m.group(1)[0] >> 3) & 7 == tr and m.group(1)[0] & 7 != 4]
-    if len(sites) != 1:
-        raise Shape(f"fetch error check found {len(sites)} times in the callback")
-    m = sites[0]
-    hook_at = cb + m.start()
-    hook_bytes = body[m.start():m.start() + 8]
-    lea_disp = m.group(3)[0]
-    errcheck = hook_at + 8 + 5 + struct.unpack("<i", m.group(4))[0]
+    stores = [at for at, _ in e.rip_refs(LEA_ANY, [cb])]
+    if len(stores) != 1:
+        raise Shape(f"fetch callback stored {len(stores)} times")
+    w, w_end = e.func(stores[0])
+    # Hook sites: every copy of "load the finished task, check it for an error, read the
+    # result". The callback has one (resumed later), and W has an inline copy for a task
+    # that is already finished - which the Pgsql stub's always is.
+    cb_sites = fetch_sites(e, cb, body)
+    if len(cb_sites) != 1:
+        raise Shape(f"fetch result read found {len(cb_sites)} times in the callback")
+    errcheck = cb_sites[0]["errcheck"]
+    w_sites = [s for s in fetch_sites(e, w, e.text_bytes(w, w_end - w)) if s["errcheck"] == errcheck]
+    if len(w_sites) != 1:
+        raise Shape(f"fetch result read found {len(w_sites)} times in the inline copy")
+    hooks = cb_sites + w_sites
+    if len({s["lea_disp"] for s in hooks}) != 1:
+        raise Shape("the two fetch result reads address the error slot differently")
     lo, hi = e.func(errcheck)
     ebody = e.text_bytes(lo, hi - lo)
     if b"\x4c\x8b\x7f\x20\x4d\x85\xff" not in ebody[:0x20] or \
        b"\x48\x8b\x07\xff\x50\x08\x48\xc7\x43\x28\x00\x00\x00\x00" not in ebody:
         raise Shape("the fetch error check is not the expected shape")
-    err_slot, err_extra = lea_disp + 0x20, lea_disp + 0x28
-    stores = [at for at, _ in e.rip_refs(LEA_ANY, [cb])]
-    if len(stores) != 1:
-        raise Shape(f"fetch callback stored {len(stores)} times")
-    w = e.func(stores[0])[0]
+    err_slot, err_extra = hooks[0]["lea_disp"] + 0x20, hooks[0]["lea_disp"] + 0x28
     wcalls = e.calls_to(w)
     if len(wcalls) != 1:
         raise Shape(f"callback registration called {len(wcalls)} times")
@@ -381,7 +398,7 @@ def plan(e: Elf) -> dict:
         "set_slot": sslot, "set_fn": sfn,
         "patches": [(va, orig.hex(), NOP[len(orig)].hex()) for va, orig in sorted(patches)],
         "result": (0x50, 0x58, 0x60),
-        "hook": (hook_at, hook_bytes.hex(), task_reg),
+        "hooks": [(h["at"], h["bytes"].hex(), h["task_reg"]) for h in hooks],
         "error": (err_slot, err_extra),
     }
 
@@ -391,8 +408,8 @@ def render(p: dict, build: str) -> str:
              f"build={build}", f"vtable={p['vtable']}",
              f"get={p['get_slot']:#x}:{p['get_fn']:#x}", f"set={p['set_slot']:#x}:{p['set_fn']:#x}",
              "result=" + ":".join(f"{x:#x}" for x in p["result"]),
-             "hook={:#x}:{}:{}".format(*p["hook"]),
              "error={:#x}:{:#x}".format(*p["error"])]
+    lines += ["hook={:#x}:{}:{}".format(*h) for h in p["hooks"]]
     lines += [f"patch={va:#x}:{orig}:{new}" for va, orig, new in p["patches"]]
     return "\n".join(lines) + "\n"
 

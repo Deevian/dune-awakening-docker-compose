@@ -34,7 +34,8 @@ class RealBuild(unittest.TestCase):
             self.assertEqual(P.main([BIN, out]), 0)
             text = open(out).read()
             self.assertEqual(len(re.findall(r"^patch=0x[0-9a-f]+:(74..|0f84.{8}):(6690|660f1f440000)$", text, re.M)), 9)  # 3 checks x 3 exits
-            self.assertRegex(text, r"(?m)^hook=0x[0-9a-f]+:[0-9a-f]{16}:\d+$")
+            # the load callback and W's inline copy of it
+            self.assertEqual(len(re.findall(r"(?m)^hook=0x[0-9a-f]+:[0-9a-f]{16,18}:\d+$", text)), 2)
             self.assertRegex(text, r"(?m)^error=0x[0-9a-f]+:0x[0-9a-f]+$")
             self.assertRegex(text, r"(?m)^get=0x[0-9a-f]+:0x[0-9a-f]+$")
             self.assertRegex(text, r"(?m)^set=0x[0-9a-f]+:0x[0-9a-f]+$")
