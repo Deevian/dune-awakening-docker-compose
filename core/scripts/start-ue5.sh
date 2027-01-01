@@ -121,7 +121,7 @@ if [ -s "$STATE/offline-sim.plan" ] && [ -f "$OFFLINE_SIM_SO" ]; then
   OFFLINE_SIM_ENV=(
     "LD_PRELOAD=$OFFLINE_SIM_SO"
     "DUNE_OFFLINE_SIM_PLAN=$STATE/offline-sim.plan"
-    "DUNE_OFFLINE_SIM_PG=host=127.0.0.1 port=$DUNE_PG_PORT dbname=dune user=dune password=dune connect_timeout=5 application_name=offline-sim-$MAP"
+    "DUNE_OFFLINE_SIM_PG=host=127.0.0.1 port=$DUNE_PG_PORT dbname=dune user=dune password=dune sslmode=disable connect_timeout=5 application_name=offline-sim-$MAP"
   )
 fi
 

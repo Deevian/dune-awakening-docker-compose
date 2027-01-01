@@ -25,7 +25,8 @@
  *     table (or "not found"), then replays the instruction.
  *
  * Environment: DUNE_OFFLINE_SIM_PLAN (plan file), DUNE_OFFLINE_SIM_PG (libpq
- * conninfo). libpq is dlopen'ed inside the game process only, so the shell
+ * conninfo). Database access uses the libpq the game itself links and exports
+ * (see load_pq); nothing happens outside the game process, so the shell
  * wrapper that LD_PRELOAD also reaches is untouched.
  */
 #define _GNU_SOURCE
@@ -45,6 +46,9 @@
 #define GAME_EXE "DuneSandboxServer-Linux-Shipping"
 #define MAX_PATCHES 8
 #define MAX_PATCH_LEN 16
+#ifndef OFFLINE_SIM_FIRST_CONNECT_DELAY
+#define OFFLINE_SIM_FIRST_CONNECT_DELAY 10
+#endif
 
 /* ---- logging ------------------------------------------------------------ */
 static void say(const char *fmt, ...) {
@@ -161,7 +165,7 @@ static void *alloc_near(uintptr_t target, size_t len) {
     return NULL;
 }
 
-/* ---- libpq (dlopen'ed) ---------------------------------------------------- */
+/* ---- libpq (the game's own) ------------------------------------------------ */
 typedef struct pg_conn PGconn;
 typedef struct pg_result PGresult;
 static struct {
@@ -180,15 +184,26 @@ static struct {
 #define PGRES_COMMAND_OK 1
 #define PGRES_TUPLES_OK 2
 #define CONNECTION_OK 0
+static const char *libpq_name = "libpq";
 
+/* The game links its own libpq (and OpenSSL) statically and exports them: use
+ * that copy. Loading the system libpq next to it crashes the server - its
+ * internal calls bind to the game's copies of libpq/OpenSSL, a different
+ * version. The system libpq is only for the test harness, outside the game. */
 static int load_pq(void) {
-    void *h = dlopen("libpq.so.5", RTLD_NOW | RTLD_LOCAL);
-    if (!h) { say("libpq.so.5 not available (%s): off", dlerror()); return -1; }
-#define SYM(field, name) if (!(*(void **)&pq.field = dlsym(h, name))) { say("libpq lacks %s: off", name); return -1; }
+    void *h = RTLD_DEFAULT;
+    const char *which = "the game's own libpq";
+    if (!dlsym(h, "PQconnectdb")) {
+        h = dlopen("libpq.so.5", RTLD_NOW | RTLD_LOCAL);
+        which = "libpq.so.5";
+        if (!h) { say("no libpq (%s): off", dlerror()); return -1; }
+    }
+#define SYM(field, name) if (!(*(void **)&pq.field = dlsym(h, name))) { say("%s lacks %s: off", which, name); return -1; }
     SYM(connectdb, "PQconnectdb") SYM(status, "PQstatus") SYM(finish, "PQfinish") SYM(errmsg, "PQerrorMessage")
     SYM(exec, "PQexec") SYM(execParams, "PQexecParams") SYM(resultStatus, "PQresultStatus")
     SYM(ntuples, "PQntuples") SYM(getvalue, "PQgetvalue") SYM(clear, "PQclear")
 #undef SYM
+    libpq_name = which;
     return 0;
 }
 
@@ -269,6 +284,10 @@ static void flush_batch(struct rec *batch, int n) {
 static void *writer(void *arg) {
     (void)arg;
     static struct rec batch[QCAP];
+    /* connect (and create the table) early, so a problem shows at start - but not
+     * while the game is still running its own static initialisation */
+    sleep(OFFLINE_SIM_FIRST_CONNECT_DELAY);
+    if (!pg_ready(&wconn, &wwarned)) say("connected with %s; ptero_addons.offline_sim ready", libpq_name);
     for (;;) {
         pthread_mutex_lock(&qlock);
         while (!qlen) pthread_cond_wait(&qcond, &qlock);

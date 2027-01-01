@@ -44,12 +44,12 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # 32-bit libs run SteamCMD natively (/lib/ld-linux.so.2); patchelf re-points
 # Funcom's musl binaries at their own loader after every unpack; Python 3.11
-# runs the supervisor; tini is PID 1; libpq5 is for offline_sim.so.
+# runs the supervisor; tini is PID 1.
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         bash ca-certificates coreutils curl file gawk grep gzip iproute2 jq \
-        lib32gcc-s1 lib32stdc++6 libpq5 openssl patchelf procps python3 sed tar tini tzdata util-linux \
+        lib32gcc-s1 lib32stdc++6 openssl patchelf procps python3 sed tar tini tzdata util-linux \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
 
