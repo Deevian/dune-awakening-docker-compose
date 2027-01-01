@@ -408,8 +408,11 @@ log "Ensuring world partitions are seeded (idempotent)..."
 env -i HOME=/tmp LC_ALL=C $PG_RUN_ENV \
   "$PG_BIN/psql" -h 127.0.0.1 -p "$DUNE_PG_PORT" -U postgres -d dune <<'SQL' || warn "world_partition seed failed (non-fatal)"
 SET search_path TO dune,public;
+-- A fallback per map: only maps with no row yet get one here. The ids are
+-- Funcom's from build 26332623; the world-template.yaml pass below makes every
+-- map follow the CURRENT template's id (what mock-k8s launches it as).
 INSERT INTO dune.world_partition (partition_id, map, partition_definition, dimension_index, blocked, label)
-VALUES
+SELECT * FROM (VALUES
   (1, 'Survival_1', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Abbir'),
   (2, 'Overmap', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Overland'),
   (3, 'SH_Arrakeen', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Arrakeen'),
@@ -460,6 +463,8 @@ VALUES
   -- template's own ids below, so Funcom's id wins once they list the map.
   -- SH_FallenLight (130) is seeded below with the event maps: Funcom's id wins
   -- once their world-template.yaml lists it.
+) AS v(partition_id, map, partition_definition, dimension_index, blocked, label)
+WHERE NOT EXISTS (SELECT 1 FROM dune.world_partition x WHERE x.map = v.map AND x.dimension_index = 0)
 ON CONFLICT (partition_id) DO NOTHING;
 SQL
 
@@ -488,40 +493,55 @@ fi
 # Only dimension-0 entries of maps with no row yet: patch-world-template.sh
 # writes its copy ids (101+) into the same block, and those rows are 6b's job.
 TEMPLATE_PAIRS="$(template_partition_pairs "$BASE/server/scripts/setup/templates/world-template.yaml" | paste -sd, -)"
-# Reserved ids for event maps the template does not list (must match
-# scripts/patch_event_maps.py). Once a game update lists one of them in
-# world-template.yaml with Funcom's own id, mock-k8s launches it with THAT id
-# (their entry wins over the patch), so a row under our reserved id makes the
-# game server warn "partition ID 92 doesn't match server index 38" and the
-# panel lose track of it. Repair such rows: delete the reserved-id row so the
-# template id is seeded below — unless the world already references it
-# (buildings, players), which is reported instead of touched.
-# SH_FallenLight (130): Funcom ships the map (GameTweaks PlayerHardCap=80) but
-# their self-hosted template does not list it; 130 is the base of
-# multi-sietch-config.sh's Fallen Light range (warm 130, copies 131+).
-EVENT_SEED="(90,'CB_Halloween_Event_Shipwreck_01','Wreck of the Hieronymus'),(91,'CB_Dungeon_TheFacility','The Facility'),(92,'PolarCap_1','Polar Sink'),(130,'SH_FallenLight','Fallen Light')"
+# Every map must run under the id Funcom's CURRENT world-template.yaml gives it:
+# mock-k8s launches the game server with that id, and a database row under any
+# other id makes the server warn "partition ID 92 doesn't match server index 38"
+# every 10 s, leaves the web panel unable to find it, and can upset travel
+# (Polar Sink after game 1.6.05). So a map whose row has another id is
+# renumbered in place (name and label kept) — unless the world references that
+# row (buildings, players) or another map already has the template's id; both
+# are reported and left alone.
 if [ -n "$TEMPLATE_PAIRS" ]; then
   env -i HOME=/tmp LC_ALL=C $PG_RUN_ENV \
     "$PG_BIN/psql" -h 127.0.0.1 -p "$DUNE_PG_PORT" -U postgres -d dune -At -c "
       DO \$\$
-      DECLARE r record;
+      DECLARE r record; moved bigint[] := '{}';
       BEGIN
+        -- Two passes through temporary (negative) ids, so maps that swap ids work too.
         FOR r IN SELECT w.partition_id AS old, t.id AS new, t.map
-                 FROM (VALUES $EVENT_SEED) AS e(id, map, label)
-                 JOIN (VALUES $TEMPLATE_PAIRS) AS t(id, map) ON t.map = e.map
-                 JOIN dune.world_partition w ON w.partition_id = e.id AND w.map = e.map AND w.dimension_index = 0
-                 WHERE t.id <> e.id LOOP
+                 FROM (VALUES $TEMPLATE_PAIRS) AS t(id, map)
+                 JOIN dune.world_partition w ON w.map = t.map AND w.dimension_index = 0
+                 WHERE w.partition_id <> t.id AND w.partition_id > 0 LOOP
           BEGIN
-            DELETE FROM dune.world_partition WHERE partition_id = r.old;
-            RAISE NOTICE 'world_partition: % moves from reserved id % to Funcom''s id %', r.map, r.old, r.new;
+            UPDATE dune.world_partition SET partition_id = -r.old WHERE partition_id = r.old;
+            moved := moved || r.old;
           EXCEPTION WHEN foreign_key_violation THEN
-            RAISE WARNING 'world_partition: % keeps reserved id % (the world references it) although world-template.yaml says %', r.map, r.old, r.new;
+            RAISE WARNING 'world_partition: % stays on id % although world-template.yaml says % (the world references it): its game server will run under a mismatched id', r.map, r.old, r.new;
+          END;
+        END LOOP;
+        FOR r IN SELECT -w.partition_id AS old, t.id AS new, t.map
+                 FROM (VALUES $TEMPLATE_PAIRS) AS t(id, map)
+                 JOIN dune.world_partition w ON w.map = t.map AND w.dimension_index = 0
+                 WHERE -w.partition_id = ANY (moved) LOOP
+          BEGIN
+            UPDATE dune.world_partition SET partition_id = r.new WHERE partition_id = -r.old;
+            RAISE NOTICE 'world_partition: % moves from id % to world-template.yaml''s id %', r.map, r.old, r.new;
+          EXCEPTION WHEN unique_violation THEN
+            UPDATE dune.world_partition SET partition_id = r.old WHERE partition_id = -r.old;
+            RAISE WARNING 'world_partition: % stays on id % — world-template.yaml says % but another map holds that id', r.map, r.old, r.new;
           END;
         END LOOP;
       END \$\$;" 2>&1 | sed -n 's/^\(NOTICE\|WARNING\):  /\1 /p' | while read -r level msg; do
         case "$level" in WARNING) warn "$msg" ;; NOTICE) log "$msg" ;; esac
       done
 fi
+# Reserved ids for maps the template may not list at all (must match
+# scripts/patch_event_maps.py, which adds their template entries), seeded after
+# the template's own ids so Funcom's id wins once they list a map.
+# SH_FallenLight (130): Funcom ships the map (GameTweaks PlayerHardCap=80) but
+# their self-hosted template does not list it; 130 is the base of
+# multi-sietch-config.sh's Fallen Light range (warm 130, copies 131+).
+EVENT_SEED="(90,'CB_Halloween_Event_Shipwreck_01','Wreck of the Hieronymus'),(91,'CB_Dungeon_TheFacility','The Facility'),(92,'PolarCap_1','Polar Sink'),(130,'SH_FallenLight','Fallen Light')"
 if [ -n "$TEMPLATE_PAIRS" ]; then
   env -i HOME=/tmp LC_ALL=C $PG_RUN_ENV \
     "$PG_BIN/psql" -h 127.0.0.1 -p "$DUNE_PG_PORT" -U postgres -d dune -qAt -c "
