@@ -292,14 +292,29 @@ mkdir -p "$PGDATA"
 chmod 0700 "$PGDATA"
 
 if [ ! -f "$PGDATA/PG_VERSION" ]; then
+  # A data dir without PG_VERSION is never a valid cluster -- it can
+  # only be debris from a previously failed initdb (crashed container,
+  # OOM kill, unresolvable runtime uid, ...). initdb refuses to run in
+  # a non-empty directory, so the debris bricks the server in a crash
+  # loop no restart can escape. No valid data can exist here: wipe it.
+  # (Sergentval/pelican-egg-dune-awakening c55b543.)
+  if [ -n "$(ls -A "$PGDATA" 2>/dev/null)" ]; then
+    log "Postgres data dir is not empty but has no PG_VERSION -- wiping invalid cluster debris."
+    find "$PGDATA" -mindepth 1 -delete
+  fi
+
   log "Initialising database (first run). This may take a minute without visible activity."
-  env -i HOME=/tmp LC_ALL=C \
+  initdb_out=$(env -i HOME=/tmp LC_ALL=C \
     LD_LIBRARY_PATH=$(ldlib postgres) \
     ICU_DATA=$(icu_dir postgres) \
     "$EXTRACTED/postgres/usr/local/bin/initdb" \
       -D "$PGDATA" -U postgres \
       --auth-host=scram-sha-256 --auth-local=trust \
-      -E UTF8 --locale=C 2>&1 | tail -10
+      -E UTF8 --locale=C 2>&1) || {
+    printf '%s\n' "$initdb_out" | tail -10 >&2
+    die "initdb failed -- aborting before any config is written into the data dir"
+  }
+  printf '%s\n' "$initdb_out" | tail -10
 
   # Append our overrides
   cat >> "$PGDATA/postgresql.conf" <<EOF
@@ -699,9 +714,18 @@ cp -f "$STATE/director_config.ini" "$RUNTIME/director-conf.d/director_config.ini
 cp -f "$STATE/director_config.ini" "$RUNTIME/director-conf.d/director.ini"        2>/dev/null || true
 # Funcom's self-hosted setup (scripts/setup/update_maps.sh) runs Polar Sink as ClassicalInstancing
 # instead of the official servers' Dimension: one instance started on demand, which is what the
-# Kubernetes stand-in wakes on travel. Only the Director's copy; the operator's file is untouched.
-sed -i 's/^PolarCap_1=Dimension\(\s*\)$/PolarCap_1=ClassicalInstancing\1/' \
-  "$RUNTIME/director-conf.d/director_config.ini" "$RUNTIME/director-conf.d/director.ini" 2>/dev/null || true
+# Kubernetes stand-in wakes on travel. The Director reads director_config.ini only from its
+# working directory (the built-in file), not from director-conf.d (found independently by
+# Sergentval f1698ec, verified on a live server, and CubeCoders AMPTemplates 4cfc514), so the
+# built-in file is patched too; an update or Reinstall re-extracts it, hence every boot. The
+# runtime copies get the same line; the operator's file under state/ is untouched. Never blocks
+# the boot.
+for f in "$(rootfs director)/Tools/Battlegroups/Director/BattlegroupDirector/director_config.ini" \
+         "$RUNTIME/director-conf.d/director_config.ini" "$RUNTIME/director-conf.d/director.ini"; do
+  [ -f "$f" ] || continue
+  python3 "$SCRIPTS/ensure_instancing_modes.py" "$f" \
+    || warn "ensure_instancing_modes failed on $f: Polar Sink will not start on travel"
+done
 
 
 # --------------------------------------------------------------------------

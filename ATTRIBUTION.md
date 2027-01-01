@@ -23,6 +23,15 @@ guard on `actors.state`, ports from the primary allocation):
 The upstream license and attribution are kept verbatim in
 `core/LICENSE.upstream` and `core/ATTRIBUTION.upstream.md`.
 
+Synced with upstream up to e1c2bad (2026-11-07), plus these later upstream
+commits ported in 0.25.1:
+
+- f1698ec — `core/scripts/ensure_instancing_modes.py` (+ its test) and the
+  prestart loop that sets `PolarCap_1=ClassicalInstancing` in the Director's
+  built-in `director_config.ini`.
+- c55b543 (by Devority) — initdb exit status checked; a data dir without
+  `PG_VERSION` is wiped instead of crash-looping.
+
 ## `docker/Dockerfile`
 Adapted from the same upstream image definition (MIT).
 
