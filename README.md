@@ -299,8 +299,8 @@ plays the Landsraad for both factions (or one). Every 15 minutes each side adds
 up to 8% of a task's goal to up to three revealed tasks, preferring moves that
 build or block lines of five; some turns are idle, some are bursts. It only
 changes faction totals (no player earns anything from it), plays only while
-someone is online, and never captures the house that would win a term — that is
-left to players (`win_terms` changes this).
+someone is online, and wins terms like a real faction would (turn `win_terms`
+off to leave the winning capture to players).
 
 | Setting | Default |
 |---|---|
@@ -309,7 +309,7 @@ left to players (`win_terms` changes this).
 | `[market] exchanges` | `[]` = every Exchange |
 | `[landsraad_bot] enabled`, `side` | on, `"Both"` |
 | `[landsraad_bot] rate`, `turn_minutes` | 8 (% per turn: 2, 4, 8, 12, 20), 15 |
-| `[landsraad_bot] win_terms`, `only_with_players` | off, on |
+| `[landsraad_bot] win_terms`, `only_with_players` | on, on |
 
 Console: `addons status`, `addons restock`, `addons buyback` (both back up
 first), `addons preview`. The market SQL is generated from a Red-Blink checkout

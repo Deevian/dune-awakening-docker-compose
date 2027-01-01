@@ -41,14 +41,14 @@ func TestParse_PicksInstancedTravelRequests(t *testing.T) {
 	}
 }
 
-// Survival_1, Overmap and the Deep Desert are spawned by AlwaysWarm and by the
-// dimension scripts. Scaling them from here would fight those owners.
-func TestParse_IgnoresNonInstancedModes(t *testing.T) {
-	chunk := `Received travel request for 1 player(s) to Survival_1 (instancingMode=Dimension)
-Received travel request for 1 player(s) to Overmap (instancingMode=SingleServer)
+// The Deep Desert starts on travel when it is not always-warm (Dimension mode);
+// the Overmap (SingleServer) is AlwaysWarm's alone.
+func TestParse_DimensionMapsStartOnTravel_SingleServerDoesNot(t *testing.T) {
+	chunk := `Received travel request for 1 player(s) to Overmap (instancingMode=SingleServer)
 Received travel request for 2 player(s) to DeepDesert_1 (instancingMode=Dimension)`
-	if got := Parse(chunk); len(got) != 0 {
-		t.Errorf("Parse returned %v for non-instanced modes, want none", got)
+	got := Parse(chunk)
+	if len(got) != 1 || got[0] != "DeepDesert_1" {
+		t.Errorf("Parse returned %v, want [DeepDesert_1]", got)
 	}
 }
 

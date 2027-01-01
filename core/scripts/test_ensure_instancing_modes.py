@@ -114,5 +114,34 @@ class Main(unittest.TestCase):
             self.assertIn("PolarCap_1=ClassicalInstancing", ok.read_text())
 
 
+
+class KeepWarm(unittest.TestCase):
+    BASE = "[ InstancingModes ]\nPolarCap_1=ClassicalInstancing\nDeepDesert_1=Dimension\n\n[ SH_Arrakeen ]\nMinServers = 0\n"
+
+    def test_min_servers_for_warm_classical_maps_only(self):
+        new, kept = eim.keep_warm(self.BASE, ["Survival_1", "DeepDesert_1", "PolarCap_1", "SH_Arrakeen"])
+        self.assertEqual(kept, ["PolarCap_1"])  # Arrakeen has no instancing mode listed: left alone
+        self.assertIn("[ PolarCap_1 ]\nMinServers = 1\n", new)
+        self.assertNotIn("[ DeepDesert_1 ]", new)
+
+    def test_existing_min_servers_is_replaced_and_idempotent(self):
+        text = "[ InstancingModes ]\nSH_Arrakeen=ClassicalInstancing\n\n[ SH_Arrakeen ]\nNumExtraServers = 0\nMinServers = 0\n"
+        new, kept = eim.keep_warm(text, ["SH_Arrakeen"])
+        self.assertEqual(kept, ["SH_Arrakeen"])
+        self.assertIn("NumExtraServers = 0\nMinServers = 1\n", new)
+        again, kept2 = eim.keep_warm(new, ["SH_Arrakeen"])
+        self.assertEqual((again, kept2), (new, []))
+
+    def test_cli_warm_flag(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "director_config.ini"
+            p.write_text("[ InstancingModes ]\nPolarCap_1=Dimension\n", encoding="utf-8")
+            self.assertEqual(eim.main(["x", "--warm", "Survival_1,PolarCap_1", str(p)]), 0)
+            out = p.read_text(encoding="utf-8")
+            self.assertIn("PolarCap_1=ClassicalInstancing", out)
+            self.assertIn("[ PolarCap_1 ]\nMinServers = 1", out)
+            self.assertEqual(eim.main(["x", "--warm", "", str(p)]), 0)  # empty list: only the forced modes
+
+
 if __name__ == "__main__":
     unittest.main()

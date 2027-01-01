@@ -24,12 +24,15 @@ import (
 	"time"
 )
 
-// requestRe matches the Director's travel-request line. Only
-// ClassicalInstancing: Dimension (Survival_1, Deep Desert) and SingleServer
-// (Overmap) maps are owned by AlwaysWarm and by start-ue5-dimensions.sh, and
-// scaling them from here would fight those owners.
+// requestRe matches the Director's travel-request line for ClassicalInstancing
+// and Dimension maps. A Dimension map (the Deep Desert; Survival_1) that is not
+// in AlwaysWarm has no other owner for its main server, so a traveller has to
+// start it, as for a mission; when it is warm, ScaleToOne is a no-op and the
+// reaper never stops it, so nothing fights AlwaysWarm. Extra dimension copies
+// are separate processes (start-ue5-dimensions.sh) and are not touched here.
+// SingleServer (the Overmap) stays AlwaysWarm's alone.
 var requestRe = regexp.MustCompile(
-	`Received travel request for \d+ player\(s\) to ([A-Za-z0-9_]+) \(instancingMode=ClassicalInstancing\)`)
+	`Received travel request for \d+ player\(s\) to ([A-Za-z0-9_]+) \(instancingMode=(?:ClassicalInstancing|Dimension)\)`)
 
 // safeMapName is the same shape the spawner refuses to run without: the name
 // becomes part of a resource name and a process argument, so '.', '/' and ';'

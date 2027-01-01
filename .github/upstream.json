@@ -11,7 +11,8 @@
         "f1698ec": "ported in 0.25.1 (Polar Sink instancing mode)",
         "c55b543": "ported in 0.25.1 (initdb crash loop)",
         "5eaadc7": "this fork already updates the game at boot (update-game.sh, AUTO_UPDATE)",
-        "2730588": "docs for 5eaadc7"
+        "2730588": "docs for 5eaadc7",
+        "3d3ab89": "ported in 0.27.0 (client-gated inventory labels)"
       }
     },
     {
@@ -19,7 +20,14 @@
       "branch": "main",
       "prefix": "duneawakening",
       "since": "4cfc514",
-      "handled": {}
+      "handled": {
+        "2a67b39": "AMP only (CDN file types)",
+        "09dea25": "not needed: EXTERNAL_IP is auto or an IPv4 address (doctor refuses hostnames)",
+        "06ad079": "AMP only (startup token)",
+        "6454d3f": "reimplemented in 0.27.0: always-warm ClassicalInstancing maps get MinServers = 1 (ensure_instancing_modes.py --warm)",
+        "4a45700": "not needed: dunectl reads PID files with a missing-file fallback"
+      },
+      "_note": "Since 4cfc514 CubeCoders' Dune files carry 'All Rights Reserved' headers (the repo LICENSE still says MIT): take ideas, not code."
     }
   ]
 }

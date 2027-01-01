@@ -71,18 +71,74 @@ def ensure(text: str, forced: dict[str, str] = FORCED) -> tuple[str, list[str]]:
     return "".join(lines), changed
 
 
+def mode_of(text: str, name: str) -> str | None:
+    """The [ InstancingModes ] value for one map, or None."""
+    section = None
+    for ln in text.splitlines():
+        if (m := _SECTION.match(ln)):
+            section = m.group(1)
+        elif section == "InstancingModes" and (m := _KEY.match(ln)) and m.group(1) == name:
+            return ln.split("=", 1)[1].strip()
+    return None
+
+
+def keep_warm(text: str, warm: list[str]) -> tuple[str, list[str]]:
+    """MinServers = 1 for every always-warm map that runs as ClassicalInstancing.
+
+    The Director powers an idle ClassicalInstancing server down when its group
+    has MinServers = 0, drops it from its pool and never asks for it again, so
+    travel to an always-warm Polar Sink or hub would queue until it times out
+    (the same problem CubeCoders fixed in AMPTemplates 6454d3f; this is our own
+    implementation). Survival_1 / Overmap / the Deep Desert are other modes and
+    untouched. An existing MinServers line in the map's section is replaced.
+    """
+    changed: list[str] = []
+    for name in warm:
+        if mode_of(text, name) != "ClassicalInstancing":
+            continue
+        lines = text.splitlines(keepends=True)
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        start = next((i for i, ln in enumerate(lines)
+                      if (m := _SECTION.match(ln)) and m.group(1) == name), None)
+        if start is None:
+            lines += ["\n", f"[ {name} ]\n", "MinServers = 1\n"]
+        else:
+            end = next((i for i in range(start + 1, len(lines)) if _SECTION.match(lines[i])), len(lines))
+            idx = next((i for i in range(start + 1, end)
+                        if (m := _KEY.match(lines[i])) and m.group(1) == "MinServers"), None)
+            if idx is not None and lines[idx].split("=", 1)[1].strip() == "1":
+                continue
+            if idx is None:
+                lines.insert(start + 1, "MinServers = 1\n")
+            else:
+                lines[idx] = "MinServers = 1\n"
+        text = "".join(lines)
+        changed.append(name)
+    return text, changed
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) < 2:
-        sys.stderr.write("usage: ensure_instancing_modes.py <director.ini> [...]\n")
+    warm: list[str] = []
+    args = argv[1:]
+    if args[:1] == ["--warm"] and len(args) >= 2:
+        warm = [m for m in args[1].replace(" ", ",").split(",") if m]
+        args = args[2:]
+    if not args:
+        sys.stderr.write("usage: ensure_instancing_modes.py [--warm Map1,Map2] <director.ini> [...]\n")
         return 2
     status = 0
-    for arg in argv[1:]:
+    for arg in args:
         path = Path(arg)
         try:
             text = path.read_text(encoding="utf-8")
             new, changed = ensure(text)
-            if changed:
+            new, kept = keep_warm(new, warm)
+            if kept:
+                print(f"instancing modes: {path.name}: MinServers = 1 for always-warm {', '.join(kept)}")
+            if changed or kept:
                 path.write_text(new, encoding="utf-8")
+            if changed:
                 print(f"instancing modes: {path.name}: set {', '.join(f'{n}={FORCED[n]}' for n in changed)}")
         except (OSError, UnicodeDecodeError) as exc:
             sys.stderr.write(f"ensure_instancing_modes: {path}: {exc}\n")

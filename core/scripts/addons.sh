@@ -26,7 +26,7 @@ DATA="$BASE/data/addons"
 : "${ADDON_MARKET:=1}" "${ADDON_RESTOCK_MINUTES:=60}" "${ADDON_BUYBACK:=1}" "${ADDON_BUYBACK_MINUTES:=30}"
 : "${ADDON_EXCHANGES:=}"
 : "${ADDON_REGENT:=1}" "${ADDON_REGENT_SIDE:=Both}" "${ADDON_REGENT_RATE:=8}" "${ADDON_REGENT_MINUTES:=15}"
-: "${ADDON_REGENT_WIN:=0}" "${ADDON_REGENT_ONLY_PLAYERS:=1}"
+: "${ADDON_REGENT_WIN:=1}" "${ADDON_REGENT_ONLY_PLAYERS:=1}"
 
 # psql as the game's own role over the trusted loopback socket.
 q() {

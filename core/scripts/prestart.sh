@@ -278,12 +278,6 @@ pg_stat_statements.max = 10000
 track_activity_query_size = 2048
 EOF
 
-# director.ini — pulled from templates (k3s-extracted, then customised)
-if [ -f "$TEMPLATES/director.ini" ]; then
-  mkdir -p "$RUNTIME/director-conf.d"
-  cp "$TEMPLATES/director.ini" "$RUNTIME/director-conf.d/director.ini"
-fi
-
 # --------------------------------------------------------------------------
 # 4. Postgres data dir — initdb if first run
 # --------------------------------------------------------------------------
@@ -663,7 +657,19 @@ done
 #   director_config.ini.game  this build's own file (level=info), every boot
 #   director_config.ini.base  the game file the live copy was last taken from
 # An unedited live copy follows the game; an edited one is kept, with a warning.
-DIR_TPL="$EXTRACTED/director/Tools/Battlegroups/Director/BattlegroupDirector/director_config.ini"
+# The Director reads director_config.ini only from its working directory (the
+# file shipped inside its image), so that file is what we write below. To keep
+# following game updates, the game's own version is saved first: when the
+# working-directory file is not the one we wrote last boot, an update or
+# Reinstall has just re-extracted it, and it becomes director_config.ini.shipped.
+DIR_WORK="$EXTRACTED/director/Tools/Battlegroups/Director/BattlegroupDirector/director_config.ini"
+DIR_TPL="$STATE/director_config.ini.shipped"
+DIR_WRITTEN="$STATE/.director_config.ini.written"
+if [ -f "$DIR_WORK" ]; then
+  if [ ! -f "$DIR_TPL" ] || ! { [ -f "$DIR_WRITTEN" ] && cmp -s "$DIR_WORK" "$DIR_WRITTEN"; }; then
+    cp -f "$DIR_WORK" "$DIR_TPL"
+  fi
+fi
 DIR_LIVE="$STATE/director_config.ini"
 if [ -f "$DIR_TPL" ]; then
   # Funcom ships level=debug; info cuts the log spam.
@@ -706,26 +712,21 @@ ONDEMAND_SEED
   log "  seeded admin file: ondemand.ini"
 fi
 
-# Make a fresh copy of director_config.ini into the runtime conf dir on
-# every start, so director picks up any admin edits.  Named both ways
-# because we're not 100% sure which the .NET binary expects.
-mkdir -p "$RUNTIME/director-conf.d"
-cp -f "$STATE/director_config.ini" "$RUNTIME/director-conf.d/director_config.ini" 2>/dev/null || true
-cp -f "$STATE/director_config.ini" "$RUNTIME/director-conf.d/director.ini"        2>/dev/null || true
-# Funcom's self-hosted setup (scripts/setup/update_maps.sh) runs Polar Sink as ClassicalInstancing
-# instead of the official servers' Dimension: one instance started on demand, which is what the
-# Kubernetes stand-in wakes on travel. The Director reads director_config.ini only from its
-# working directory (the built-in file), not from director-conf.d (found independently by
-# Sergentval f1698ec, verified on a live server, and CubeCoders AMPTemplates 4cfc514), so the
-# built-in file is patched too; an update or Reinstall re-extracts it, hence every boot. The
-# runtime copies get the same line; the operator's file under state/ is untouched. Never blocks
-# the boot.
-for f in "$(rootfs director)/Tools/Battlegroups/Director/BattlegroupDirector/director_config.ini" \
-         "$RUNTIME/director-conf.d/director_config.ini" "$RUNTIME/director-conf.d/director.ini"; do
-  [ -f "$f" ] || continue
-  python3 "$SCRIPTS/ensure_instancing_modes.py" "$f" \
-    || warn "ensure_instancing_modes failed on $f: Polar Sink will not start on travel"
-done
+# Give the Director its config where it actually reads it: the operator's
+# state/director_config.ini (this build's file with level=info unless edited),
+# plus the instancing modes mock-k8s needs (PolarCap_1=ClassicalInstancing, as
+# Funcom's self-hosted update_maps.sh does — ensure_instancing_modes.py from
+# Sergentval f1698ec). Rewritten every boot; what was written is remembered so
+# the next boot can tell a game update's fresh file from ours. Never blocks.
+# Always-warm ClassicalInstancing maps also get MinServers = 1 (see the script).
+DIR_WARM=$(sed -n 's/^[[:space:]]*AlwaysWarmMaps[[:space:]]*=[[:space:]]*//p' "$STATE/ondemand.ini" 2>/dev/null | tail -n 1)
+if [ -f "$DIR_WORK" ] && [ -f "$DIR_LIVE" ]; then
+  cp -f "$DIR_LIVE" "$DIR_WORK.tmp" \
+    && { python3 "$SCRIPTS/ensure_instancing_modes.py" --warm "${DIR_WARM:-}" "$DIR_WORK.tmp" \
+           || warn "ensure_instancing_modes failed: Polar Sink will not start on travel"; } \
+    && mv -f "$DIR_WORK.tmp" "$DIR_WORK" && cp -f "$DIR_WORK" "$DIR_WRITTEN" \
+    || warn "could not write the Director's director_config.ini — it runs on the game's defaults"
+fi
 
 
 # --------------------------------------------------------------------------

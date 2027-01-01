@@ -113,8 +113,9 @@ rate = 8
 # Minutes per turn.
 turn_minutes = 15
 # May the bot capture the fifth house of a line and so win the term for its
-# side? Off: only players can win a term; the bot stops one house short.
-win_terms = false
+# side, as a real faction would? Off: it stops one house short and only
+# players can end a term early.
+win_terms = true
 # Play only while someone is online (off: the board also moves overnight).
 only_with_players = true
 

@@ -70,7 +70,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertTrue(cfg["market"]["enabled"] and cfg["market"]["buyback"] and cfg["landsraad_bot"]["enabled"])
         self.assertEqual((cfg["landsraad_bot"]["side"], cfg["landsraad_bot"]["rate"]), ("Both", 8))
-        self.assertFalse(cfg["landsraad_bot"]["win_terms"])
+        self.assertTrue(cfg["landsraad_bot"]["win_terms"])
         cfg, problems = validate('[market]\nexchanges = [2, 5]\n[landsraad_bot]\nside = "Harkonnen"\nrate = 20\n')
         self.assertEqual(problems, [])
         self.assertEqual(cfg["market"]["exchanges"], [2, 5])
