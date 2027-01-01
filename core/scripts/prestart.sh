@@ -456,16 +456,8 @@ VALUES
   (33, 'CB_Arrakis_Story_Paranoid_PrayerRoom', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Prayer Room'),
   (34, 'CB_Arrakis_Story_Glutton_DiningRoom', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Dining Room'),
   (35, 'CB_Arrakis_Generic_Sietch_Room', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Sietch Room'),
-  -- 90: event maps that world-template.yaml does not list at all, so they
-  -- have no Funcom id. The id is reserved by this egg and must match
-  -- scripts/patch_event_maps.py, which adds the template entry. The
-  -- November 2026 Halloween wreck ("Wreck of the Hieronymus") hung on
-  -- "Connecting" without both.
-  (90, 'CB_Halloween_Event_Shipwreck_01', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Wreck of the Hieronymus'),
-  -- 91/92: game 1.6 maps the self-hosted template leaves out (Funcom's
-  -- update_maps.sh adds them to existing battlegroups); same mechanism as 90.
-  (91, 'CB_Dungeon_TheFacility', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'The Facility'),
-  (92, 'PolarCap_1', '{"box":{"max_x":1,"max_y":1,"min_x":0,"min_y":0},"type":"box2d_array"}'::jsonb, 0, false, 'Polar Sink'),
+  -- 90-92 (event maps world-template.yaml may not list) are seeded after the
+  -- template's own ids below, so Funcom's id wins once they list the map.
   -- SH_FallenLight warm anchor. Funcom ships this map (GameTweaks
   -- PlayerHardCap=80) but CubeCoders' AMP module never seeded it. We
   -- always insert the row — costs nothing if the operator doesn't
@@ -501,9 +493,40 @@ fi
 # Only dimension-0 entries of maps with no row yet: patch-world-template.sh
 # writes its copy ids (101+) into the same block, and those rows are 6b's job.
 TEMPLATE_PAIRS="$(template_partition_pairs "$BASE/server/scripts/setup/templates/world-template.yaml" | paste -sd, -)"
+# Reserved ids for event maps the template does not list (must match
+# scripts/patch_event_maps.py). Once a game update lists one of them in
+# world-template.yaml with Funcom's own id, mock-k8s launches it with THAT id
+# (their entry wins over the patch), so a row under our reserved id makes the
+# game server warn "partition ID 92 doesn't match server index 38" and the
+# panel lose track of it. Repair such rows: delete the reserved-id row so the
+# template id is seeded below — unless the world already references it
+# (buildings, players), which is reported instead of touched.
+EVENT_SEED="(90,'CB_Halloween_Event_Shipwreck_01','Wreck of the Hieronymus'),(91,'CB_Dungeon_TheFacility','The Facility'),(92,'PolarCap_1','Polar Sink')"
 if [ -n "$TEMPLATE_PAIRS" ]; then
   env -i HOME=/tmp LC_ALL=C $PG_RUN_ENV \
     "$PG_BIN/psql" -h 127.0.0.1 -p "$DUNE_PG_PORT" -U postgres -d dune -At -c "
+      DO \$\$
+      DECLARE r record;
+      BEGIN
+        FOR r IN SELECT w.partition_id AS old, t.id AS new, t.map
+                 FROM (VALUES $EVENT_SEED) AS e(id, map, label)
+                 JOIN (VALUES $TEMPLATE_PAIRS) AS t(id, map) ON t.map = e.map
+                 JOIN dune.world_partition w ON w.partition_id = e.id AND w.map = e.map AND w.dimension_index = 0
+                 WHERE t.id <> e.id LOOP
+          BEGIN
+            DELETE FROM dune.world_partition WHERE partition_id = r.old;
+            RAISE NOTICE 'world_partition: % moves from reserved id % to Funcom''s id %', r.map, r.old, r.new;
+          EXCEPTION WHEN foreign_key_violation THEN
+            RAISE WARNING 'world_partition: % keeps reserved id % (the world references it) although world-template.yaml says %', r.map, r.old, r.new;
+          END;
+        END LOOP;
+      END \$\$;" 2>&1 | sed -n 's/^\(NOTICE\|WARNING\):  /\1 /p' | while read -r level msg; do
+        case "$level" in WARNING) warn "$msg" ;; NOTICE) log "$msg" ;; esac
+      done
+fi
+if [ -n "$TEMPLATE_PAIRS" ]; then
+  env -i HOME=/tmp LC_ALL=C $PG_RUN_ENV \
+    "$PG_BIN/psql" -h 127.0.0.1 -p "$DUNE_PG_PORT" -U postgres -d dune -qAt -c "
       INSERT INTO dune.world_partition (partition_id, map, partition_definition, dimension_index, blocked, label)
       SELECT e.id, e.map, '{\"box\":{\"max_x\":1,\"max_y\":1,\"min_x\":0,\"min_y\":0},\"type\":\"box2d_array\"}'::jsonb, 0, false, e.map
       FROM (VALUES $TEMPLATE_PAIRS) AS e(id, map)
@@ -514,6 +537,17 @@ if [ -n "$TEMPLATE_PAIRS" ]; then
       [ -n "$added" ] && log "world_partition: added $added from world-template.yaml"
     done
 fi
+# The event maps: readable labels when the template gave them a row, and the
+# reserved id when it does not list them at all.
+env -i HOME=/tmp LC_ALL=C $PG_RUN_ENV \
+  "$PG_BIN/psql" -h 127.0.0.1 -p "$DUNE_PG_PORT" -U postgres -d dune -At -c "
+    UPDATE dune.world_partition w SET label = e.label FROM (VALUES $EVENT_SEED) AS e(id, map, label)
+      WHERE w.map = e.map AND w.dimension_index = 0 AND w.label = w.map;
+    INSERT INTO dune.world_partition (partition_id, map, partition_definition, dimension_index, blocked, label)
+    SELECT e.id, e.map, '{\"box\":{\"max_x\":1,\"max_y\":1,\"min_x\":0,\"min_y\":0},\"type\":\"box2d_array\"}'::jsonb, 0, false, e.label
+    FROM (VALUES $EVENT_SEED) AS e(id, map, label)
+    WHERE NOT EXISTS (SELECT 1 FROM dune.world_partition x WHERE x.map = e.map AND x.dimension_index = 0)
+    ON CONFLICT (partition_id) DO NOTHING;" >/dev/null 2>&1 || warn "world_partition: could not seed the event maps (90-92)"
 
 # --------------------------------------------------------------------------
 # 6b. Seed dimensional partitions for multi-Sietch travel destinations.

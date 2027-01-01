@@ -18,11 +18,17 @@ RUN_AS=988
 log() { printf '[entrypoint] %s\n' "$*"; }
 die() { printf '[entrypoint] ERROR: %s\n' "$*" >&2; exit 1; }
 
+# A command given to the container (docker run <image> bash, a test script)
+# runs instead of the server, untouched, as most images do.
+if [ "$#" -gt 0 ]; then
+  exec "$@"
+fi
+
 if [ "$(id -u)" = 0 ]; then
   mkdir -p "$DATA"
   # Only what is not already ours: cheap on every later start.
   find "$DATA" -xdev \( ! -uid "$RUN_AS" -o ! -gid "$RUN_AS" \) -exec chown -h "$RUN_AS:$RUN_AS" {} + 2>/dev/null || true
-  exec setpriv --reuid="$RUN_AS" --regid="$RUN_AS" --clear-groups --inh-caps=-all -- "$0" "$@"
+  exec setpriv --reuid="$RUN_AS" --regid="$RUN_AS" --clear-groups --inh-caps=-all -- "$0"
 fi
 [ "$(id -u)" = "$RUN_AS" ] || die "run as root (it fixes /data ownership, then drops to uid $RUN_AS) or as uid $RUN_AS"
 export HOME="$DATA"

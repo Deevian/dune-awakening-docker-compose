@@ -171,9 +171,11 @@ class Refusals(unittest.TestCase):
     def test_prestart_seeds_the_same_ids(self):
         # The template entry and the dune.world_partition row must agree, or
         # the instance claims a partition the Director never routes to.
-        seed = (_HERE / "prestart.sh").read_text()
+        # (When the template lists the map itself, prestart uses Funcom's id
+        # instead and repairs a row left under the reserved one.)
+        seed = next(ln for ln in (_HERE / "prestart.sh").read_text().splitlines() if ln.startswith("EVENT_SEED="))
         for m in pem.EVENT_MAPS:
-            self.assertIn(f"  ({m.partition_id}, '{m.name}', ", seed, m)
+            self.assertIn(f"({m.partition_id},'{m.name}',", seed, m)
 
 
 @unittest.skipUnless(yaml is not None and os.environ.get("DUNE_WORLD_TEMPLATE"), "no real template given")
