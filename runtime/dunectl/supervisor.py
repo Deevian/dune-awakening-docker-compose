@@ -186,12 +186,15 @@ class Supervisor:
         stats = gameplay.apply(self.base, self.cfg, self.sv, configmod.load_schema(self.scripts),
                                admin_ini_merge, say)
         say(f"Settings applied: {stats['applied']}" + (f", {stats['failed']} failed" if stats["failed"] else ""))
-        self._stage("patch-world-template.sh")
         # Event maps the game ships but world-template.yaml leaves out hang on "Connecting"
         # without a template entry; must run before mock-k8s reads the template. Never fatal.
+        # Before patch-world-template.sh, so Fallen Light's copies land in the block (and
+        # server set) this adds rather than in a bare partition list with no server set.
         if subprocess.run([sys.executable, os.path.join(self.scripts, "patch_event_maps.py"),
-                           os.path.join(self.base, "server/scripts/setup/templates/world-template.yaml")]).returncode:
+                           os.path.join(self.base, "server/scripts/setup/templates/world-template.yaml")]
+                          + (["--fallen-light"] if self.cfg["instances"]["fallen_light"] else [])).returncode:
             say("patch_event_maps failed: event maps stay unreachable this boot", "WARN")
+        self._stage("patch-world-template.sh")
         for script in START_SCRIPTS:
             self._stage(script)
         self._reconcile_dimensions()
@@ -655,7 +658,7 @@ class Supervisor:
             say(f"unknown command `{cmd.text}` — type `help`", "WARN")
 
     # ------------------------------------------------------------ addons
-    # config/dune.toml [market] / [landsraad_bot] decide what runs; core/scripts/addons.sh
+    # config/dune.toml [market] / [landsraad] / [landsraad_bot] decide what runs; core/scripts/addons.sh
     # makes the database match once a minute. Console commands that change the world
     # get a backup first, and so does the very first activation.
     ADDON_WRITES = {"restock", "buyback"}
@@ -664,7 +667,7 @@ class Supervisor:
         cfg, problems = configmod.load(self.base, self.scripts, os.environ)
         if problems:  # a broken edit must not switch things off: keep what the last good load said
             cfg = self.cfg
-        m, r = cfg["market"], cfg["landsraad_bot"]
+        m, r, lr = cfg["market"], cfg["landsraad_bot"], cfg["landsraad"]
         b = lambda v: "1" if v else "0"
         return {**self.env,
                 "ADDON_MARKET": b(m["enabled"]), "ADDON_RESTOCK_MINUTES": str(m["restock_minutes"]),
@@ -675,7 +678,8 @@ class Supervisor:
                 "ADDON_BOOT_ID": str(int(getattr(self, "boot_started", 0) or 0)),
                 "ADDON_REGENT": b(r["enabled"]), "ADDON_REGENT_SIDE": r["side"], "ADDON_REGENT_RATE": str(r["rate"]),
                 "ADDON_REGENT_MINUTES": str(r["turn_minutes"]), "ADDON_REGENT_WIN": b(r["win_terms"]),
-                "ADDON_REGENT_ONLY_PLAYERS": b(r["only_with_players"])}
+                "ADDON_REGENT_ONLY_PLAYERS": b(r["only_with_players"]),
+                "ADDON_TASK_GOAL": str(lr["task_goal"]), "ADDON_REVEAL_WATCHDOG": b(lr["reveal_watchdog"])}
 
     def _addons_run(self, argv: list[str], timeout: int = 900, capture: bool = False):
         try:
@@ -716,7 +720,7 @@ class Supervisor:
             with self._addons_lock:
                 if not os.path.exists(marker):
                     env = self._addons_env()
-                    if env["ADDON_MARKET"] == "1" or env["ADDON_REGENT"] == "1" or env["ADDON_BUYBACK"] == "1":
+                    if "1" in (env["ADDON_MARKET"], env["ADDON_REGENT"], env["ADDON_BUYBACK"]) or env["ADDON_TASK_GOAL"] != "0":
                         say("NPC market / Landsraad bot: first start — backing up the database before they touch it", tag="addons")
                         if not self.backup():
                             return  # retried next minute

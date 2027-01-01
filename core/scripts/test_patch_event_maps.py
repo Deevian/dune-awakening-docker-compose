@@ -178,6 +178,84 @@ class Refusals(unittest.TestCase):
             self.assertIn(f"({m.partition_id},'{m.name}',", seed, m)
 
 
+# FIXTURE plus a social hub (Arrakeen), whose server set Fallen Light copies.
+HUB_FIXTURE = FIXTURE.replace("""  restartScalers:""", """            - map: SH_Arrakeen
+              partitions:
+              - dimension: 0
+                disable: false
+                id: 3
+                maxX: 1
+                maxY: 1
+                minX: 0
+                minY: 0
+  restartScalers:""").replace("""        - arguments:
+          - -FarmRegion={WORLD_REGION}
+          map: Overmap""", """        - arguments:
+          - -FarmRegion={WORLD_REGION}
+          dedicatedScaling: true
+          map: SH_Arrakeen
+          replicas: 0
+        - arguments:
+          - -FarmRegion={WORLD_REGION}
+          map: Overmap""")
+FL = pem.FALLEN_LIGHT.name
+
+
+@unittest.skipIf(yaml is None, "PyYAML not installed")
+class FallenLight(unittest.TestCase):
+    def maps_in(self, text):
+        assert yaml is not None
+        doc = yaml.safe_load(text)
+        return [e["map"] for e in world_partitions(doc)], [s["map"] for s in server_sets(doc)], doc
+
+    def test_added_only_when_enabled(self):
+        off, added, removed = pem.apply(HUB_FIXTURE, False)
+        self.assertNotIn(FL, off)
+        self.assertEqual((added, removed), (EVENT_NAMES, []))
+        on, added, _ = pem.apply(HUB_FIXTURE, True)
+        self.assertEqual(added, EVENT_NAMES + [FL])
+        parts, sets, doc = self.maps_in(on)
+        self.assertIn(FL, parts)
+        self.assertIn(FL, sets)
+        entry = next(e for e in world_partitions(doc) if e["map"] == FL)
+        self.assertEqual(entry["partitions"][0]["id"], 130)
+        hub = next(x for x in server_sets(doc) if x["map"] == "SH_Arrakeen")
+        clone = next(x for x in server_sets(doc) if x["map"] == FL)
+        self.assertEqual({**hub, "map": FL}, clone)
+
+    def test_idempotent_and_removed_when_disabled(self):
+        on, _, _ = pem.apply(HUB_FIXTURE, True)
+        self.assertEqual(pem.apply(on, True), (on, [], []))
+        off, added, removed = pem.apply(on, False)
+        self.assertEqual((added, removed), ([], [FL]))
+        self.assertEqual(off, pem.apply(HUB_FIXTURE, False)[0])  # exactly as if never enabled
+        parts, sets, _ = self.maps_in(off)
+        self.assertNotIn(FL, parts + sets)
+
+    def test_removal_keeps_copies_injected_later(self):
+        # patch-world-template.sh adds dimension>0 entries inside the block afterwards;
+        # switching Fallen Light off must take those out with the block.
+        on, _, _ = pem.apply(HUB_FIXTURE, True)
+        lines = on.splitlines(keepends=True)
+        at = next(i for i, ln in enumerate(lines) if ln.strip() == "id: 130") + 5
+        lines[at:at] = ["              - dimension: 1\n", "                disable: false\n", "                id: 131\n",
+                        "                maxX: 1\n", "                maxY: 1\n", "                minX: 0\n", "                minY: 0\n"]
+        off, _, removed = pem.apply("".join(lines), False)
+        self.assertEqual(removed, [FL])
+        self.assertNotIn("id: 131", off)
+        self.assertEqual(off, pem.apply(HUB_FIXTURE, False)[0])
+
+    def test_funcom_listing_is_never_removed(self):
+        listed = HUB_FIXTURE.replace("- map: SH_Arrakeen", f"- map: {FL}", 1)
+        off, _, removed = pem.apply(listed, False)
+        self.assertEqual(removed, [])
+        self.assertIn(f"- map: {FL}", off)
+
+    def test_prestart_seeds_fallen_light_id(self):
+        seed = next(ln for ln in (_HERE / "prestart.sh").read_text().splitlines() if ln.startswith("EVENT_SEED="))
+        self.assertIn(f"(130,'{FL}',", seed)
+
+
 @unittest.skipUnless(yaml is not None and os.environ.get("DUNE_WORLD_TEMPLATE"), "no real template given")
 class RealTemplate(unittest.TestCase):
     def test_patches_real_depot_template(self):

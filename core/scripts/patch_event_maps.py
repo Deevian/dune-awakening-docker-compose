@@ -22,7 +22,13 @@ A map Funcom already lists is left alone: their entry wins. The patch works on
 the text, not on parsed YAML, so the rest of the file stays byte-identical
 (and no YAML library is needed in the runtime image). Idempotent.
 
-Usage: patch_event_maps.py <world-template.yaml>
+Fallen Light (SH_FallenLight) is optional: with ``--fallen-light`` it is added
+the same way (partition 130, Arrakeen's server set, since both are social
+hubs); without it, a Fallen Light entry this script added earlier is removed,
+so switching it off takes it out of the BattleGroup again. Entries this script
+adds for optional maps carry a marker comment so only those are ever removed.
+
+Usage: patch_event_maps.py <world-template.yaml> [--fallen-light]
 Exit codes: 0 patched or nothing to do, 1 template shape not recognised (the
 file is then left untouched).
 """
@@ -51,6 +57,15 @@ EVENT_MAPS: tuple[EventMap, ...] = (
     EventMap("CB_Dungeon_TheFacility", 91, "CB_Story_Hephaestus"),
     EventMap("PolarCap_1", 92, "CB_Story_Hephaestus"),
 )
+
+# Optional (config [instances] fallen_light). A social hub like Arrakeen, whose
+# server set it copies.
+FALLEN_LIGHT = EventMap("SH_FallenLight", 130, "SH_Arrakeen")
+OPTIONAL_MAPS: tuple[EventMap, ...] = (FALLEN_LIGHT,)
+
+
+def _marker(name: str) -> str:
+    return f"# patch_event_maps optional: {name}"
 
 
 class TemplateShapeError(Exception):
@@ -125,7 +140,8 @@ def _server_set_span(lines: list[str], source: str) -> tuple[int, int, int]:
 def _partition_block(indent: str, m: EventMap) -> list[str]:
     field = indent + "  "
     entry = field + "  "
-    return [
+    marker = [f"{indent}{_marker(m.name)}\n"] if m in OPTIONAL_MAPS else []
+    return marker + [
         f"{indent}- map: {m.name}\n",
         f"{field}partitions:\n",
         f"{field}- dimension: 0\n",
@@ -141,10 +157,41 @@ def _partition_block(indent: str, m: EventMap) -> list[str]:
 def _cloned_set(lines: list[str], m: EventMap) -> list[str]:
     start, end, map_line = _server_set_span(lines, m.server_set_from)
     pad = lines[map_line][: _indent(lines[map_line])]
-    return [
+    marker = [f"{lines[start][: _indent(lines[start])]}{_marker(m.name)}\n"] if m in OPTIONAL_MAPS else []
+    return marker + [
         f"{pad}map: {m.name}\n" if i == map_line else lines[i]
         for i in range(start, end)
     ]
+
+
+def remove_optional(text: str, name: str) -> tuple[str, bool]:
+    """Drop every block this script added for optional map `name` (the marker
+    line and the list item right after it). Blocks without the marker (Funcom's
+    own, should they ever list the map) are left alone."""
+    lines = text.splitlines(keepends=True)
+    marker = _marker(name)
+    out: list[str] = []
+    removed = False
+    i = 0
+    while i < len(lines):
+        if lines[i].strip() != marker:
+            out.append(lines[i])
+            i += 1
+            continue
+        removed = True
+        i += 1
+        if i >= len(lines) or not lines[i].lstrip().startswith("- "):
+            continue  # stray marker: drop it alone
+        item = _indent(lines[i])
+        i += 1
+        while i < len(lines):
+            ln = lines[i]
+            if _is_content(ln) and (_indent(ln) < item or (_indent(ln) == item and ln.lstrip().startswith("- "))):
+                break
+            if ln.strip().startswith("#") and _indent(ln) <= item:
+                break
+            i += 1
+    return "".join(out), removed
 
 
 def patch_template(text: str, maps: tuple[EventMap, ...] = EVENT_MAPS) -> tuple[str, list[str]]:
@@ -175,24 +222,40 @@ def patch_template(text: str, maps: tuple[EventMap, ...] = EVENT_MAPS) -> tuple[
     return "".join(out), [m.name for m in todo]
 
 
+def apply(text: str, fallen_light: bool) -> tuple[str, list[str], list[str]]:
+    """(patched text, maps added, maps removed)."""
+    removed = []
+    for m in OPTIONAL_MAPS:
+        if m is FALLEN_LIGHT and fallen_light:
+            continue
+        text, gone = remove_optional(text, m.name)
+        if gone:
+            removed.append(m.name)
+    maps = EVENT_MAPS + ((FALLEN_LIGHT,) if fallen_light else ())
+    text, added = patch_template(text, maps)
+    return text, added, removed
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        sys.stderr.write("usage: patch_event_maps.py <world-template.yaml>\n")
+    args = [a for a in argv[1:] if a != "--fallen-light"]
+    if len(args) != 1:
+        sys.stderr.write("usage: patch_event_maps.py <world-template.yaml> [--fallen-light]\n")
         return 2
-    path = Path(argv[1])
+    path = Path(args[0])
     try:
         text = path.read_text(encoding="utf-8")
-        patched, added = patch_template(text)
+        patched, added, removed = apply(text, "--fallen-light" in argv[1:])
     except (OSError, TemplateShapeError) as exc:
         sys.stderr.write(f"patch_event_maps: left {path} untouched: {exc}\n")
         return 1
-    if not added:
-        print("event maps: nothing to add")
+    if patched == text:
+        print("event maps: nothing to change")
         return 0
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(patched, encoding="utf-8")
     tmp.replace(path)
-    print(f"event maps: added {', '.join(added)}")
+    print("event maps: " + "; ".join(
+        ([f"added {', '.join(added)}"] if added else []) + ([f"removed {', '.join(removed)}"] if removed else [])))
     return 0
 
 

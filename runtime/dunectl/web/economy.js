@@ -1,4 +1,4 @@
-// Economy page: the NPC market and the Landsraad bot (core/scripts/addons.sh).
+// Economy page: the NPC market, Landsraad goals and the Landsraad bot (core/scripts/addons.sh).
 // Both run by themselves from config/dune.toml; this shows what they are doing
 // and offers the two "do it now" actions.
 (function () {
@@ -43,15 +43,23 @@
         ? `players have listed ${d.unknown_listed.length} item type(s) the bot does not know yet (Red-Blink has not added them): ${d.unknown_listed.slice(0, 8).join(", ")}`
         : "nothing — every item players list is in the plan"));
 
+    const l = d.landsraad || {};
+    const range = l.goal_min == null ? "" : (l.goal_min === l.goal_max ? `${l.goal_min}` : `${l.goal_min}–${l.goal_max}`);
     const r = d.regent;
-    $("eco-regent").replaceChildren(...(r ? [
-      fact("State", r.live ? "playing" : "paused"),
+    $("eco-regent").replaceChildren(
+      fact("Task goal", (l.task_goal ? `${l.task_goal} points per house` : "the game's own")
+        + (range ? ` — open houses this term need ${range}` : "")
+        + (l.game_goal && l.task_goal ? ` (game: ${l.game_goal})` : "")),
+      fact("This term", l.term == null ? "no active term" : `${l.captured} captured, ${l.open_tasks} open, ends ${when(l.term_ends)}`),
+      fact("Reveal watchdog", (l.reveal_watchdog ? "on" : "off") + (l.reveal_fixes ? ` — repaired ${l.reveal_fixes} term(s)` : "")),
+      ...(r ? [
+      fact("Bot", r.live ? "playing" : "paused"),
       fact("Plays for", r.side),
       fact("Strength", `${r.rate}% of a task per turn, a turn every ${r.minutes} min`),
       fact("Rules", `${r.only_with_players ? "only while players are online" : "also when nobody is online"}, `
         + `${r.win_terms ? "may win terms" : "never wins a term (players do)"}`),
       fact("Turns played", `${r.turns} (last ${when(r.last_turn)})`),
-    ] : [fact("State", "not installed yet — it installs itself once the server is up")]));
+    ] : [fact("Bot", "not installed yet — it installs itself once the server is up")]));
     $("eco-preview").replaceChildren(...(d.preview.length ? d.preview.map((p) =>
       row([p.faction, p.mode, p.house || "–", p.reason, `${p.points} + ${p.add} / ${p.goal}`]))
       : [row(["", "", "", "No move this turn (no active board, or nothing eligible)", ""])]));

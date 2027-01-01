@@ -65,6 +65,7 @@ BOUNDS = {
     ("market", "price_multiplier"): (1, 100),
     ("market", "buyback_percent"): (1, 100),
     ("landsraad_bot", "turn_minutes"): (1, 1440),
+    ("landsraad", "task_goal"): (0, 1000000),
 }
 LANDSRAAD_SIDES = ("Both", "Atreides", "Harkonnen")
 LANDSRAAD_RATES = (2, 4, 8, 12, 20)  # the only rates Regent's database constraint accepts

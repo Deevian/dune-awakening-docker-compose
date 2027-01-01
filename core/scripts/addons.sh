@@ -7,8 +7,11 @@
 #   regent   Simulated Landsraad for one or both factions, Regent 0.8.1 from
 #            coastal-ms/DST-DuneServerTool PR #1050 (Apache-2.0):
 #            core/data/addons/regent/*.sql.
+#   landsraad  Task goals for a small group and a reveal watchdog, ideas from
+#            DASH (snapetech/DuneAwakeningSelfHost, MIT):
+#            core/data/addons/landsraad/*.sql.
 #
-# Hands-off: config/dune.toml [market] and [landsraad_bot] say what should run
+# Hands-off: config/dune.toml [market], [landsraad] and [landsraad_bot] say what should run
 # (dunectl passes them in the ADDON_* environment). `tick`, run by dunectl once
 # a minute while the server is up, makes the database match — installs Regent,
 # applies its settings, restocks, runs buyback, removes the bot's listings when
@@ -24,9 +27,9 @@ DATA="$BASE/data/addons"
 
 # Desired state (defaults match dune.toml.template).
 : "${ADDON_MARKET:=1}" "${ADDON_RESTOCK_MINUTES:=60}" "${ADDON_BUYBACK:=1}" "${ADDON_BUYBACK_MINUTES:=30}"
-: "${ADDON_EXCHANGES:=}" "${ADDON_PRICE_MULTIPLIER:=5}" "${ADDON_BUYBACK_PERCENT:=80}" "${ADDON_BOOT_ID:=0}"
+: "${ADDON_EXCHANGES:=}" "${ADDON_PRICE_MULTIPLIER:=5}" "${ADDON_BUYBACK_PERCENT:=95}" "${ADDON_BOOT_ID:=0}"
 : "${ADDON_REGENT:=1}" "${ADDON_REGENT_SIDE:=Both}" "${ADDON_REGENT_RATE:=8}" "${ADDON_REGENT_MINUTES:=15}"
-: "${ADDON_REGENT_WIN:=1}" "${ADDON_REGENT_ONLY_PLAYERS:=1}"
+: "${ADDON_REGENT_WIN:=1}" "${ADDON_REGENT_ONLY_PLAYERS:=1}" "${ADDON_TASK_GOAL:=28000}" "${ADDON_REVEAL_WATCHDOG:=1}"
 
 # psql as the game's own role over the trusted loopback socket.
 q() {
@@ -53,6 +56,10 @@ INSERT INTO ptero_addons.market DEFAULT VALUES ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS ptero_addons.log (
   at timestamptz NOT NULL DEFAULT now(), job text NOT NULL, exchange_id bigint, detail text NOT NULL
 );
+-- Game goal of each Landsraad task, remembered before [landsraad] task_goal changes it.
+CREATE TABLE IF NOT EXISTS ptero_addons.landsraad_goals (
+  task_id bigint PRIMARY KEY, term_id bigint NOT NULL, original_goal integer NOT NULL CHECK (original_goal > 0),
+  applied_goal integer, applied_at timestamptz);
 -- The market plan, rebuilt from Red-Blink's data at every boot (market_plan.py).
 CREATE TABLE IF NOT EXISTS ptero_addons.market_plan (
   template_id text NOT NULL, stack_size bigint NOT NULL, item_price bigint NOT NULL, category_mask integer NOT NULL,
@@ -65,7 +72,7 @@ CREATE TABLE IF NOT EXISTS ptero_addons.buy_disabled (template_id text NOT NULL,
 CREATE TABLE IF NOT EXISTS ptero_addons.vendor_caps (template_id text NOT NULL, grade bigint NOT NULL, cap bigint NOT NULL);
 CREATE TABLE IF NOT EXISTS ptero_addons.market_plan_meta (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-  multiplier integer NOT NULL DEFAULT 5, buyback_percent integer NOT NULL DEFAULT 80,
+  multiplier integer NOT NULL DEFAULT 5, buyback_percent integer NOT NULL DEFAULT 95,
   boot_id text NOT NULL DEFAULT '', source text NOT NULL DEFAULT '', data_sha text NOT NULL DEFAULT '',
   generated_at text NOT NULL DEFAULT '', game_build text NOT NULL DEFAULT '', caps_ok boolean NOT NULL DEFAULT false,
   items integer NOT NULL DEFAULT 0, listings integer NOT NULL DEFAULT 0,
@@ -286,6 +293,40 @@ regent_tick() {
   fi
 }
 
+# ------------------------------------------------------------------ landsraad
+landsraad_goals() {
+  local target out changed captured tasks lo hi game raised
+  target=$(int task_goal "$ADDON_TASK_GOAL")
+  # Nothing to put back and nothing asked for: leave the game's tables alone.
+  if [ "$target" = 0 ] && [ "$(q -c "SELECT EXISTS (SELECT FROM ptero_addons.landsraad_goals WHERE applied_goal IS NOT NULL)")" != t ]; then
+    return 0
+  fi
+  out=$(q -v target="$target" -f "$DATA/landsraad/goals.sql" | tail -n 1)
+  IFS='|' read -r changed captured tasks lo hi game raised <<<"$out"
+  [ "${changed:-0}" -gt 0 ] || [ "${captured:-0}" -gt 0 ] || return 0
+  local range="$lo"; [ "$lo" = "$hi" ] || range="$lo–$hi"
+  local msg
+  if [ "$target" = 0 ]; then
+    msg="landsraad: $changed task goal(s) back to the game's own ($range points)"
+  else
+    msg="landsraad: $changed task goal(s) set to $range points (game: $game)"
+    [ "${raised:-0}" -gt 0 ] && msg+="; $raised kept higher than $target so their top personal reward stays reachable"
+  fi
+  [ "${captured:-0}" -gt 0 ] && msg+="; $captured house(s) already past the new goal were captured"
+  log "$msg"
+  logrow landsraad "" "$msg"
+}
+
+landsraad_reveal() {
+  [ "$ADDON_REVEAL_WATCHDOG" = 1 ] || return 0
+  local out
+  out=$(q -v min_age=30 -f "$DATA/landsraad/reveal.sql" | tail -n 1)
+  [ -n "$out" ] || return 0
+  local msg="landsraad: term ${out%%|*} started with its tasks hidden — revealed day one (${out#*|} rows) with the game's own function"
+  warn "$msg"
+  logrow landsraad "" "$msg"
+}
+
 # ------------------------------------------------------------------ status
 status_json() {  # one JSON document for the web panel
   local regent='null' preview='[]'
@@ -298,8 +339,19 @@ status_json() {  # one JSON document for the web panel
                     'reason', reason, 'points', current_points, 'add', proposed_add, 'goal', goal) ORDER BY faction, pick), '[]')
                     FROM regent_landsraad.preview")
   fi
-  q -v regent="$regent" -v preview="$preview" <<'SQL'
+  q -v regent="$regent" -v preview="$preview" -v goal="$ADDON_TASK_GOAL" -v watchdog="$ADDON_REVEAL_WATCHDOG" <<'SQL'
+WITH term AS (SELECT term_id, end_time FROM dune.landsraad_decree_term
+               WHERE start_time <= now() AND now() < end_time ORDER BY term_id DESC LIMIT 1)
 SELECT json_build_object(
+  'landsraad', (SELECT json_build_object('task_goal', :'goal'::int, 'reveal_watchdog', :'watchdog' = '1',
+      'term', (SELECT term_id FROM term), 'term_ends', (SELECT end_time FROM term),
+      'open_tasks', count(*) FILTER (WHERE NOT t.completed),
+      'captured', count(*) FILTER (WHERE t.completed),
+      'goal_min', min(t.goal_amount) FILTER (WHERE NOT t.completed),
+      'goal_max', max(t.goal_amount) FILTER (WHERE NOT t.completed),
+      'game_goal', (SELECT max(g.original_goal) FROM ptero_addons.landsraad_goals g JOIN term USING (term_id)),
+      'reveal_fixes', (SELECT count(*) FROM ptero_addons.log WHERE job = 'landsraad' AND detail LIKE '%tasks hidden%'))
+    FROM dune.landsraad_tasks t WHERE t.term_id = (SELECT term_id FROM term)),
   'market', (SELECT json_build_object('enabled', reseed_enabled, 'restock_minutes', reseed_minutes,
                 'buyback', buyback_enabled, 'buyback_minutes', buyback_minutes,
                 'last_restock', last_reseed_at, 'last_buyback', last_buyback_at, 'exchanges_configured', exchange_ids)
@@ -338,6 +390,14 @@ UNION ALL SELECT 'item plan', items || ' items from Red-Blink''s data (' || sour
        || ', buyback up to ' || buyback_percent || '%' || CASE WHEN caps_ok THEN '' ELSE ' — PAUSED: no verified vendor prices for game build ' || game_build END
        FROM ptero_addons.market_plan_meta;
 SQL
+  q -F ': ' -v goal="$ADDON_TASK_GOAL" <<'SQL'
+SELECT 'landsraad', CASE WHEN :'goal' = '0' THEN 'game''s own task goals' ELSE 'task goal ' || :'goal' END
+       || coalesce(', open houses need ' || CASE WHEN min(goal_amount) = max(goal_amount) THEN min(goal_amount)::text
+                                              ELSE min(goal_amount) || '–' || max(goal_amount) END || ' points', '')
+  FROM dune.landsraad_tasks
+ WHERE NOT completed AND term_id = (SELECT term_id FROM dune.landsraad_decree_term
+                                     WHERE start_time <= now() AND now() < end_time ORDER BY term_id DESC LIMIT 1);
+SQL
   if regent_installed; then
     q -F ': ' -c "SELECT 'landsraad bot', CASE WHEN live AND enabled THEN 'on' ELSE 'paused' END || ', for ' || side
                   || ', ' || coalesce(atreides_pct, pct) || '% per turn every ' || minutes || ' min'
@@ -360,6 +420,8 @@ tick() {
   if [ "$ADDON_MARKET" = 1 ] || [ "$ADDON_BUYBACK" = 1 ]; then
     plan_sync || log "market: plan check failed (see above) — the current plan stays"
   fi
+  landsraad_reveal || log "landsraad: reveal check failed (see above)"
+  landsraad_goals || log "landsraad: could not apply task_goal (see above)"
   regent_reconcile || log "regent: could not apply the config (see above)"
   regent_tick || log "regent: turn failed (see above)"
   local due

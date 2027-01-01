@@ -172,13 +172,22 @@ downloaded (never code); their pricing rules are ported to
 `tools/addons/parity.sh` and weekly in CI. If GitHub is unreachable the last
 good copy is used, or the copy bundled in the image.
 
-**Buyback** buys any player listing priced at or below `buyback_percent` (80%)
+**Buyback** buys any player listing priced at or below `buyback_percent` (95%)
 of the bot's own price for that item, at the player's asking price, paying the
 seller through the Exchange as usual. It never pays more than a native vendor
 sells the item for (so vendor goods cannot be resold at a profit), and it pauses
 by itself when Red-Blink has no verified vendor prices for your game build.
 An Exchange exists once a player has opened a terminal; it is stocked within a
 minute of that. Turning the market off removes the bot's listings.
+
+**Landsraad goals** (idea from [DASH](https://github.com/snapetech/DuneAwakeningSelfHost), MIT):
+the game's 70,000 points per house are five players at the top personal reward
+tier (14,000). `[landsraad] task_goal` (default 28,000: two players) is applied
+to the running term within a minute and to every new term, never below a
+house's own top tier; `0` puts the game's goals back. A house already past the
+new goal is captured by the game's own trigger, as the next contribution would.
+`reveal_watchdog` reveals day one with the game's own function if a term is
+still showing no tasks 30 minutes in, a stall DASH once saw.
 
 **Landsraad bot** ([Regent 0.8.1](https://github.com/coastal-ms/DST-DuneServerTool/pull/1050), Apache-2.0):
 plays the Landsraad for both factions (or one). Every 15 minutes each side adds
@@ -192,9 +201,10 @@ off to leave the winning capture to players).
 |---|---|
 | `[market] enabled`, `restock_minutes` | on, 60 |
 | `[market] buyback`, `buyback_minutes` | on, 30 |
-| `[market] buyback_percent` | 80 (1–100: most the bot pays, as % of its own price) |
+| `[market] buyback_percent` | 95 (1–100: most the bot pays, as % of its own price) |
 | `[market] price_multiplier` | 5 (the level Red-Blink's prices are written for) |
 | `[market] exchanges` | `[]` = every Exchange |
+| `[landsraad] task_goal`, `reveal_watchdog` | 28000 (0 = the game's 70,000), on |
 | `[landsraad_bot] enabled`, `side` | on, `"Both"` |
 | `[landsraad_bot] rate`, `turn_minutes` | 8 (% per turn: 2, 4, 8, 12, 20), 15 |
 | `[landsraad_bot] win_terms`, `only_with_players` | on, on |

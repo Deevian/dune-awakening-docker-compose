@@ -16,7 +16,7 @@ from . import config
 
 SECTION_TITLES = {
     "world": "World", "ports": "Ports", "instances": "Maps & instances", "gameplay": "Gameplay",
-    "market": "NPC market", "landsraad_bot": "Landsraad bot", "updates": "Updates", "backups": "Backups", "discord": "Discord alerts", "advanced": "Advanced",
+    "market": "NPC market", "landsraad": "Landsraad", "landsraad_bot": "Landsraad bot", "updates": "Updates", "backups": "Backups", "discord": "Discord alerts", "advanced": "Advanced",
 }
 LABELS = {
     "display_name": "Sietch name", "world_name_override": "World name (moving a world here)",
@@ -40,6 +40,7 @@ LABELS = {
     "price_multiplier": "Price multiplier", "buyback_percent": "Buyback pays up to (% of the bot's price)",
     "side": "Plays for", "rate": "Strength (% of a task per turn)", "turn_minutes": "Turn length (minutes)",
     "win_terms": "May win terms", "only_with_players": "Only while players are online",
+    "task_goal": "Points per house task (0 = game default)", "reveal_watchdog": "Repair a term with hidden tasks",
 }
 CHOICES = {("advanced", "director_log_level"): list(config.DIRECTOR_LEVELS),
            ("landsraad_bot", "side"): list(config.LANDSRAAD_SIDES)}

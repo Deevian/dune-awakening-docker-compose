@@ -105,9 +105,24 @@ buyback = true
 buyback_minutes = 30
 # 100 = players can sell at up to the bot's own price; above 100 is refused
 # (buying from the bot and selling straight back would print Solari).
-buyback_percent = 80
+buyback_percent = 95
 # Exchange ids to stock, e.g. [2, 5]. Empty = every Exchange.
 exchanges = []
+
+[landsraad]
+# The Landsraad board for a small group. The game sets every house task to
+# 70,000 points: five players each reaching the top personal reward tier
+# (14,000). With two players a house barely moves in a week.
+
+# Points each house task needs, applied to the running term within a minute and
+# to every new term. 0 = the game's own goals. The default, 28,000, is two
+# players at the top tier: keep it at (players x 14,000), or lower if you don't
+# mind someone missing a top reward. Never set below a task's own top tier.
+# The Landsraad bot adds a % of this goal per turn, so it keeps its pace.
+task_goal = 28000
+# Repair a term that starts with its tasks hidden (no day-one reveal 30 minutes
+# in), which leaves the board empty for players. Seen once by DASH.
+reveal_watchdog = true
 
 [landsraad_bot]
 # Simulated Landsraad (Regent, from DST): every turn each side below adds up to

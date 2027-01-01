@@ -33,6 +33,14 @@ commits ported in 0.25.1:
 - c55b543 (by Devority) — initdb exit status checked; a data dir without
   `PG_VERSION` is wiped instead of crash-looping.
 
+## Landsraad goals and reveal watchdog
+`core/data/addons/landsraad/` was written for this project after two scripts of
+[snapetech/DuneAwakeningSelfHost](https://github.com/snapetech/DuneAwakeningSelfHost)
+(DASH, MIT, © 2026 Snap E Tech): `tune-landsraad-goals.sh` (idea: smaller task
+goals; this version adjusts the running term instead of replacing the game's
+`landsraad_insert_tasks`) and `landsraad-reveal-watchdog.sh` (the day-one
+reveal repair, ported).
+
 ## `docker/Dockerfile`
 Adapted from the same upstream image definition (MIT).
 
