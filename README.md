@@ -118,7 +118,7 @@ Each running map is a game server using ~5 GB of RAM. `[instances]` in
 | Setting | Default | Meaning |
 |---|---|---|
 | `always_warm` | `["Survival_1", "Overmap"]` | maps that never stop |
-| `max_concurrent` | `4` | most maps up at once |
+| `max_concurrent` | `5` | most maps up at once (2 always on + 3 on demand; an empty one is stopped to make room) |
 | `auto_stop` | `"10m"` | how long an empty on-demand map stays up |
 | `deep_desert_dimensions` etc. | `0` | extra always-running copies players can pick |
 

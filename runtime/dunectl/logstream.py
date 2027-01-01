@@ -43,6 +43,11 @@ HARMLESS = re.compile(r"Ggwp config not available|GGWP is not configured|environ
                       r"|TryParseDirectorState.*Couldn't find a valid world|failed to deserialize director state"
                       # pg_restore over partitioned tables (handled by the restore itself)
                       r"|cannot drop inherited constraint"
+                      # first start only: prestart and Funcom's resetdb probing an empty database
+                      # (role check before it is created, DROP of the not-yet-existing database,
+                      # applied-patches check) — the schema load itself stops the boot if it fails
+                      r'|role "dune" does not exist|database "dune" does not exist'
+                      r"|function get_applied_patches\(\) does not exist"
                       # Funcom's server list rejects the population report until the world's first
                       # heartbeat lands; the Director retries by itself
                       r"|Battlegroups_DeclarePopulationAndActivity|UnobservedTask exception!"

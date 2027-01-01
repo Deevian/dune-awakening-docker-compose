@@ -42,7 +42,7 @@ panel_offset = 32       # web panel
 # WARM_MAPS, MAX_RUNNING_MAPS, IDLE_MAP_STOP and *_COPIES override these.)
 
 # Most game servers running at once (each one uses a lot of RAM).
-max_concurrent = 4
+max_concurrent = 5
 # Stop an empty on-demand map after this long, e.g. "10m", "1h".
 auto_stop = "10m"
 # Maps that are always running.

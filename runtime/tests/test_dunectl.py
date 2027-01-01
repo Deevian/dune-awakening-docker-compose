@@ -43,7 +43,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertEqual(cfg["instances"]["always_warm"], ["Survival_1", "Overmap"])
         self.assertEqual(cfg["instances"]["deep_desert_dimensions"], 1)
-        self.assertEqual(cfg["instances"]["max_concurrent"], 4)  # empty = keep the file's value
+        self.assertEqual(cfg["instances"]["max_concurrent"], 5)  # empty = keep the file's value
         self.assertEqual(cfg["instances"]["auto_stop"], "30m")
         self.assertEqual(len(applied), 3)
         cfg, _ = validate("")
@@ -236,7 +236,7 @@ class GameplayTests(unittest.TestCase):
         stats = gameplay.apply(self.tmp.name, cfg, sv, SCHEMA, admin_ini_merge, lambda m, lv="INFO": logs.append(m))
         self.assertEqual(stats["failed"], 0, logs)
         self.assertIn('Bgd.ServerDisplayName="My Srv"', self.read("UserEngine"))
-        self.assertIn("MaxConcurrentInstances=4", self.read("ondemand"))
+        self.assertIn("MaxConcurrentInstances=5", self.read("ondemand"))
         ug = self.read("UserGame")
         self.assertIn("m_PvpEnabledPartitions=8", ug)
         self.assertIn("SelectionRule=\"HomeDimension\"", ug)

@@ -18,6 +18,10 @@ WORK="$DR/Tools/Battlegroups/Director/BattlegroupDirector"
 [ -d "$WORK" ] || die "Battlegroup Director workdir missing"
 
 cd "$WORK"
+# ASPNETCORE_CONTENTROOT below must exist or the Director's web host never
+# starts listening. Nothing is read from it (director_config.ini is read from
+# the working directory above; prestart writes it there), so it stays empty.
+mkdir -p "$RUNTIME/director-conf.d"
 
 launch_bg director "$LOGS/director.log" -- env \
   IGNORE_IGWO_API_SERVER_CHECK=true \

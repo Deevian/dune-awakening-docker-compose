@@ -366,12 +366,10 @@ func warnInstanceBudget(cfg ondemand.Config) {
 	case headroom <= 0:
 		slog.Warn("instance budget is already spent by the always-warm maps: no player can travel to any other map",
 			"max_concurrent", cfg.MaxConcurrentInstances, "always_warm", warm,
-			"fix", "raise Max Running Maps or shorten Always-Running Maps on the Startup tab (or [instances] in config/dune.toml); server/state/ondemand.ini is rewritten from them at every boot")
-	case headroom <= 2:
-		slog.Warn("instance budget leaves very little room for travel",
-			"max_concurrent", cfg.MaxConcurrentInstances, "always_warm", warm,
-			"on_demand_slots", headroom,
-			"fix", "raise Max Running Maps or shorten Always-Running Maps on the Startup tab (or [instances] in config/dune.toml); server/state/ondemand.ini is rewritten from them at every boot")
+			"fix", "raise max_concurrent or shorten always_warm (panel Settings → Maps & instances, i.e. [instances] in config/dune.toml); server/state/ondemand.ini is rewritten from them at every boot")
+	// A small, memory-bound server deliberately runs with one to three on-demand
+	// slots (an idle map is stopped to make room when the cap is reached), so a
+	// tight budget is reported, not warned about.
 	default:
 		slog.Info("instance budget", "on_demand_slots", headroom,
 			"max_concurrent", cfg.MaxConcurrentInstances, "always_warm", warm)
