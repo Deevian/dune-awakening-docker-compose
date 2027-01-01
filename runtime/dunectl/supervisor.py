@@ -18,6 +18,7 @@ import base64
 import collections
 import itertools
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -101,6 +102,8 @@ class Supervisor:
         self._fired: set = set()
         self._sched_last = 0.0
         self._backup_running = False
+        self._addons_lock = threading.Lock()
+        self._addons_last = 0.0
         self.watch_since: dict[str, float] = {}
         self.reported: set[str] = set()
 
@@ -270,6 +273,7 @@ class Supervisor:
             if self.state == "running" and not self.action_lock.locked():
                 self._watch()
                 self._schedule_tick()
+                self._addons_tick()
         return 0
 
     def _boot_until_up(self, update: bool = False) -> None:
@@ -426,7 +430,7 @@ class Supervisor:
     def start_upgrade(self, delay: int, reason: str) -> None:
         """Download + stage while the server runs; then a normal countdown restart swaps it in."""
         def work():
-            repo = os.environ.get("SOURCE_REPO", "ecdemic-afk/dune-awakening-ptero").strip()
+            repo = os.environ.get("SOURCE_REPO", "Deevian/dune-awakening-ptero").strip()
             ref = os.environ.get("SOURCE_REF", "main").strip()
             say(f"Downloading {repo}@{ref}...")
             try:
@@ -680,10 +684,54 @@ class Supervisor:
             say("console shows all service output" if cmd.verbose else "console shows warnings and errors only")
         elif n == "admin":
             self.admin(cmd.argv)
+        elif n == "addons":
+            if self.state != "running" and cmd.argv[0] not in ("help",):
+                say(f"the server is {self.state} — wait for READY, then try again", "WARN")
+                return
+            threading.Thread(target=self._addons_command, args=(cmd.argv,), daemon=True, name="addons").start()
         elif n == "error":
             say(cmd.text, "WARN")
         else:
             say(f"unknown command `{cmd.text}` — type `help`", "WARN")
+
+    # ------------------------------------------------------------ addons
+    # Commands that change the world database get a backup first.
+    ADDON_WRITES = {("market", "reseed"), ("market", "unseed"), ("buyback", "now"),
+                    ("regent", "install"), ("regent", "uninstall"), ("regent", "on")}
+
+    def _addons_run(self, argv: list[str], timeout: int = 900) -> int:
+        try:
+            res = subprocess.run(["bash", os.path.join(self.scripts, "addons.sh"), self.base, *argv],
+                                 env=self.env, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            say(f"addons {' '.join(argv)} did not finish within {timeout}s", "ERROR", "addons")
+            return 124
+        for line in (res.stdout + res.stderr).splitlines():
+            line = line.strip()
+            if line:
+                # addons.sh logs as "[addons] [LEVEL] msg"; plain lines are command output.
+                m = re.match(r"^\[addons\] \[(INFO|WARN|ERROR)\] (.*)$", line)
+                say(m.group(2) if m else line, (m.group(1) if m else "INFO") if res.returncode == 0 else "WARN", "addons")
+        return res.returncode
+
+    def _addons_command(self, argv: list[str]) -> None:
+        with self._addons_lock:
+            if tuple(argv[:2]) in self.ADDON_WRITES and not self.backup():
+                say("backup failed — addons command not run", "ERROR", "addons")
+                return
+            self._addons_run(argv)
+
+    def _addons_tick(self) -> None:
+        """Once a minute: Regent turns and scheduled market reseed/buyback (all off by default)."""
+        now = time.time()
+        if now - self._addons_last < 60 or self._addons_lock.locked():
+            return
+        self._addons_last = now
+
+        def work():
+            with self._addons_lock:
+                self._addons_run(["tick"], timeout=600)
+        threading.Thread(target=work, daemon=True, name="addons-tick").start()
 
     # ------------------------------------------------------------ schedule
     def _schedule_tick(self) -> None:

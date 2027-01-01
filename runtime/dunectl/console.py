@@ -28,7 +28,9 @@ Commands (type them in this console, or add them to a Pterodactyl Schedule):
   config                     check config/dune.toml for mistakes
   ports                      which ports to allocate and forward
   logs verbose|quiet         show all service output, or just warnings
-  admin <op> [args...]       run a raw game operation (advanced)"""
+  admin <op> [args...]       run a raw game operation (advanced)
+  addons [help|status|...]   NPC Exchange stock + buyback, simulated Landsraad
+                             (off until enabled — `addons help`)"""
 
 DURATION = re.compile(r"^(\d+)\s*(s|sec|secs|m|min|mins|h|hr|hrs)?$", re.I)
 
@@ -100,6 +102,8 @@ def parse(line: str, default_warn_secs: int) -> Command:
         if args and args[0].lower() in ("verbose", "quiet"):
             return Command("logs", verbose=args[0].lower() == "verbose")
         return Command("error", text="usage: logs verbose|quiet")
+    if cmd == "addons":
+        return Command("addons", argv=args or ["help"])
     if cmd == "admin":
         return Command("admin", argv=args) if args else Command("error", text="usage: admin <operation> [args...]")
     return Command("unknown", text=cmd)

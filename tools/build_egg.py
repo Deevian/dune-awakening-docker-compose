@@ -65,7 +65,7 @@ VARIABLES = [
     ("Discord Webhook", "DISCORD_WEBHOOK", "",
      "Optional. A Discord channel webhook URL for alerts (crashes, restarts, updates, backups).",
      "nullable|string|max:255"),
-    ("Source Repository (advanced)", "SOURCE_REPO", "ecdemic-afk/dune-awakening-ptero",
+    ("Source Repository (advanced)", "SOURCE_REPO", "Deevian/dune-awakening-ptero",
      "GitHub owner/repo that Reinstall downloads this project from.", "required|string|max:140"),
     ("Source Version (advanced)", "SOURCE_REF", "main",
      "Branch, tag or commit to install from.", "required|string|max:120"),

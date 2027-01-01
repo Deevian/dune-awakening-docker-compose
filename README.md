@@ -277,6 +277,46 @@ The egg runs on `ghcr.io/ecdemic-afk/dune-awakening-ptero:latest`, built from
 security fixes. It holds Debian and a few packages only; the game is downloaded at
 install time.
 
+## Add-ons: NPC market and simulated Landsraad (off by default)
+
+Single-player simulates the economy a small server lacks. Two add-ons bring
+part of that to a self-hosted world. Both write to the game database, start
+switched off, and are controlled from the console (`addons help`). The console
+takes a database `backup` before every add-on command that changes the world.
+
+**Market** (ported from [Red-Blink's console](https://github.com/Red-Blink/dune-awakening-selfhost-docker), MIT):
+the in-game CHOAM broker lists ~3,650 items (about 7,400 listings, Blood and
+Ice included) on every Exchange at Red-Blink's prices, and **buyback** buys
+player listings priced at or below 60% of the bot's price (never above a native
+vendor's price), paying the seller through the Exchange as usual.
+
+```
+addons market reseed        # stock every Exchange now (an Exchange exists once a player has opened a terminal)
+addons market on            # restock every hour (addons market every <minutes>)
+addons buyback on           # buy cheap player listings every 30 min
+addons market unseed        # remove the bot's listings again
+```
+
+**Regent** ([Regent 0.8.1](https://github.com/coastal-ms/DST-DuneServerTool/pull/1050), Apache-2.0):
+plays the Landsraad for both factions. Every 15 minutes each side adds up to
+8% of a task's goal to up to three revealed tasks, preferring moves that build
+or block lines of five; some turns are idle, some are bursts. It only changes
+faction totals (no player earns anything from it), pauses while nobody is
+online, and never wins a term unless allowed.
+
+```
+addons regent install       # installs paused
+addons regent preview       # what the next turn would do
+addons regent on            # live (any setting change pauses it again)
+addons regent rate 4        # 2, 4, 8, 12 or 20 % per turn
+addons regent uninstall     # history and settings are kept for a reinstall
+```
+
+`addons status` shows what is on and recent activity. The market SQL is
+generated from a Red-Blink checkout by `tools/addons/gen-market.sh` (price
+multiplier, buyback % and max buys are its arguments); the Red-Blink commit it
+came from is in `core/data/addons/market/SOURCE`.
+
 ## Credits
 
 The low-level layer that makes Funcom's servers run on Linux without Kubernetes
@@ -285,3 +325,9 @@ The low-level layer that makes Funcom's servers run on Linux without Kubernetes
 and [CubeCoders' AMPTemplates](https://github.com/CubeCoders/AMPTemplates), both
 MIT. See [ATTRIBUTION.md](ATTRIBUTION.md). The game binaries are Funcom's,
 downloaded from Steam at install time.
+
+The market add-on is generated from
+[Red-Blink/dune-awakening-selfhost-docker](https://github.com/Red-Blink/dune-awakening-selfhost-docker)
+(MIT, © 2026 RedBlink). The Landsraad add-on is Regent by MDC54, from
+[DST - Dune Server Tool](https://github.com/coastal-ms/DST-DuneServerTool) by
+Coastal (Apache-2.0); its NOTICE is in `core/data/addons/regent/NOTICE`.

@@ -11,7 +11,7 @@
 #   5. update tools for in-place updates   6. unpack the game's images
 set -euo pipefail
 
-REPO="${SOURCE_REPO:-ecdemic-afk/dune-awakening-ptero}"
+REPO="${SOURCE_REPO:-Deevian/dune-awakening-ptero}"
 REF="${SOURCE_REF:-main}"
 case "${BRANCH:-live}" in
     ptc|PTC) APPID=3104830 ;;

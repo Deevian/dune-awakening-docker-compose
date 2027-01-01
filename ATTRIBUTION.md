@@ -50,3 +50,17 @@ which took them from [Icehunter/dune-admin](https://github.com/Icehunter/dune-ad
 Item and vehicle pictures are not shipped: the panel looks them up on
 [awakening.wiki](https://awakening.wiki/) (its public API) and caches them in
 `server/state/item-images/`. The pictures are the game's own icons, © Funcom.
+
+## Add-ons
+
+- `core/data/addons/market/*.sql` and `tools/addons/gen-market.mjs`: generated
+  with, and following, Red-Blink/dune-awakening-selfhost-docker
+  (https://github.com/Red-Blink/dune-awakening-selfhost-docker), MIT License,
+  Copyright (c) 2026 RedBlink. License: `core/data/addons/market/LICENSE`.
+- `core/data/addons/regent/*.sql`: Regent 0.8.1 by MDC54, from
+  coastal-ms/DST-DuneServerTool PR #1050
+  (https://github.com/coastal-ms/DST-DuneServerTool/pull/1050), part of
+  DST - Dune Server Tool, Copyright 2026 Coastal, Apache License 2.0.
+  License and NOTICE: `core/data/addons/regent/LICENSE`, `NOTICE`.
+  Unmodified apart from a header comment.
+
