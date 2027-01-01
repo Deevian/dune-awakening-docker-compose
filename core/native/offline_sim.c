@@ -449,21 +449,61 @@ static void note_clock(int64_t game_time, int64_t unix_time) {
     pthread_mutex_unlock(&klock);
 }
 
+/* The game clock is universe time, kept by the servers in farm_variables:
+ * seconds since universe_time_timestamp minus the banked downtime (microseconds).
+ * Returns 1 and the clock now, or 0 when the database does not answer. */
+static PGconn *cconn;
+static int cwarned;
+static pthread_mutex_t clock_lock = PTHREAD_MUTEX_INITIALIZER;
+static int db_game_clock(int64_t *game_now, int64_t *unix_now) {
+    int ok = 0;
+    pthread_mutex_lock(&clock_lock);
+    if (!pg_ready(&cconn, &cwarned)) {
+        PGresult *r = pq.exec(cconn,
+            "SELECT round(extract(epoch from ((now() at time zone 'UTC') - universe_time_timestamp))"
+            " - down_time_accumulation / 1e6)::bigint, extract(epoch from now())::bigint FROM farm_variables");
+        if (r && pq.resultStatus(r) == PGRES_TUPLES_OK && pq.ntuples(r) == 1) {
+            *game_now = strtoll(pq.getvalue(r, 0, 0), NULL, 10);
+            *unix_now = strtoll(pq.getvalue(r, 0, 1), NULL, 10);
+            ok = *game_now > 0;
+        } else if (!cwarned) {
+            say("reading the game clock from farm_variables failed: %s", pq.errmsg(cconn));
+            cwarned = 1;
+        }
+        if (r) pq.clear(r);
+    }
+    pthread_mutex_unlock(&clock_lock);
+    return ok;
+}
+
 /* Queue "simulated up to now" for every known base; returns how many. */
 static int refresh_all(const char *why) {
+    int64_t db_game = 0, db_unix = 0;
+    int from_db = db_game_clock(&db_game, &db_unix);
     pthread_mutex_lock(&klock);
-    if (!have_ref) {
+    if (!from_db && !have_ref) {
         pthread_mutex_unlock(&klock);
-        if (nknown) say("%s: no game clock reference yet (the game has not saved a base since start); not stamping", why);
+        if (nknown) say("%s: no game clock (database unreachable, no save since start); not stamping", why);
         return 0;
     }
-    int64_t now = (int64_t)time(NULL), game_now = ref_game + (now - ref_unix);
+    int64_t now = (int64_t)time(NULL), game_now;
+    if (from_db) {
+        game_now = db_game + (now - db_unix);
+        if (have_ref) {
+            int64_t from_save = ref_game + (now - ref_unix);
+            if (llabs(from_save - game_now) > 30)
+                say("game clock: %lld from the database, %lld from the last save; using the database", (long long)game_now, (long long)from_save);
+        }
+    } else {
+        game_now = ref_game + (now - ref_unix);
+    }
     int n = nknown;
     static int64_t ids[KCAP];
     memcpy(ids, known_ids, (size_t)n * sizeof *ids);
     pthread_mutex_unlock(&klock);
     for (int i = 0; i < n; i++) enqueue(ids[i], game_now, now);
-    if (n) say("%s: %d base(s) marked simulated up to now (game clock %lld)", why, n, (long long)game_now);
+    if (n) say("%s: %d base(s) marked simulated up to now (game clock %lld, %s)", why, n, (long long)game_now,
+               from_db ? "from the database" : "from the last save");
     return n;
 }
 

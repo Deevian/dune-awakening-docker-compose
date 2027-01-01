@@ -238,6 +238,25 @@ int main(void) {
     assert(lookup(id, &ga, &ub) && ub >= t_refresh && ga == 222222 + (ub - (now - 60)));
     printf("ok   refresh stamps every known base (also one without a row) at the reference clock + elapsed\n");
 
+    /* 6c. with farm_variables present, the clock comes from the database (universe time) */
+    {
+        PGconn *c = NULL; int w = 0;
+        assert(pg_ready(&c, &w) == 0);
+        pq.clear(pq.exec(c, "DROP TABLE IF EXISTS farm_variables"));
+        pq.clear(pq.exec(c, "CREATE TABLE farm_variables (universe_time_timestamp timestamp, down_time_accumulation bigint)"));
+        /* world started 1000 s ago, 200 s of it banked as downtime -> clock about 800 */
+        pq.clear(pq.exec(c, "INSERT INTO farm_variables VALUES ((now() at time zone 'UTC') - interval '1000 seconds', 200000000)"));
+        cwarned = 0;
+        assert(refresh_all("test") >= 2);
+        flush_now();
+        int64_t g = 0, u = 0;
+        assert(lookup(id, &g, &u));
+        assert(g >= 799 && g <= 802);
+        pq.clear(pq.exec(c, "DROP TABLE farm_variables"));
+        pq.finish(c);
+    }
+    printf("ok   the game clock comes from farm_variables when it is there\n");
+
     /* 7. the row really is in Postgres */
     PGconn *c = NULL; int w = 0;
     assert(pg_ready(&c, &w) == 0);
@@ -245,7 +264,7 @@ int main(void) {
     snprintf(q, sizeof q, "SELECT game_time FROM ptero_addons.offline_sim WHERE actor_id = %lld", (long long)id);
     PGresult *r = pq.exec(c, q);
     assert(r && pq.resultStatus(r) == PGRES_TUPLES_OK && pq.ntuples(r) == 1);
-    assert(atoll(pq.getvalue(r, 0, 0)) >= 222222);
+    assert(atoll(pq.getvalue(r, 0, 0)) > 0);
     pq.clear(r);
     snprintf(q, sizeof q, "DELETE FROM ptero_addons.offline_sim WHERE actor_id BETWEEN %lld AND %lld",
              (long long)id, (long long)id + 5);
