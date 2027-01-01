@@ -90,7 +90,7 @@ int main(void) {
     pthread_detach(th);
 
     int64_t now = (int64_t)time(NULL);
-    int64_t id = 900000000000LL + (now % 100000);
+    int64_t id = 900000000000LL + (int64_t)getpid() * 1000 + (now % 1000);
 
     /* 1. unknown task -> "not found" even though the stub said found */
     char *t1 = calloc(1, 0x100);

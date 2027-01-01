@@ -208,8 +208,12 @@ static int load_pq(void) {
 }
 
 static const char *conninfo;
+/* One implicit transaction; the advisory lock makes map servers starting at the
+ * same moment take turns (concurrent CREATE ... IF NOT EXISTS can fail with a
+ * duplicate key in pg_type). */
 static const char *SCHEMA_SQL =
     "SET client_min_messages = warning;"
+    "SELECT pg_advisory_xact_lock(7311001);"
     "CREATE SCHEMA IF NOT EXISTS ptero_addons;"
     "CREATE TABLE IF NOT EXISTS ptero_addons.offline_sim ("
     " actor_id bigint PRIMARY KEY, game_time bigint NOT NULL, unix_time bigint NOT NULL,"
