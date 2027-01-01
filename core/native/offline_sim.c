@@ -399,8 +399,11 @@ static void *my_set(void *ret, void *self, int64_t id, int64_t game_time, int64_
 /* Called by the trampoline with the finished fetch task, before the game reads it. */
 void offline_sim_fill(char *task) {
     int64_t id = 0, a = 0, b = 0;
-    int found = take(task, &id) && lookup(id, &a, &b);
+    int known = take(task, &id);
+    int found = known && lookup(id, &a, &b);
     int64_t now = (int64_t)time(NULL);
+    if (!known) say("a base loaded through an unknown fetch; not simulating it");
+    else if (!found) say("base %lld: no saved data yet (saved when fuel is next added); not simulating it", (long long)id);
     if (found && (b <= 0 || b > now + 300 || a < 0)) {
         say("base %lld: saved data looks wrong (game %lld, unix %lld); not simulating it", (long long)id, (long long)a, (long long)b);
         found = 0;
