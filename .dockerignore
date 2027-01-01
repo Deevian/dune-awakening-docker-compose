@@ -1,0 +1,7 @@
+.git
+.github
+egg
+tools
+**/__pycache__
+runtime/tests
+**/test_*.py

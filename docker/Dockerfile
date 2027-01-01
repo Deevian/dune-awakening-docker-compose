@@ -1,102 +1,66 @@
 # syntax=docker/dockerfile:1.7
 #
-# Runtime image for the Dune: Awakening Pterodactyl egg (dune-awakening-ptero).
-# Adapted from Sergentval/pelican-egg-dune-awakening's image (MIT).
+# Dune: Awakening self-hosted server, for Docker Compose.
 #
-# Provides what the battlegroup needs beyond a stock yolk:
-#   - a writable Kubernetes service-account folder (the Funcom Director reads
-#     its token there; the Kubernetes stand-in writes it),
-#   - /mnt/server -> /home/container (the unpacked game binaries carry
-#     install-time paths),
-#   - Python 3.11 (tomllib) for the supervisor, 32-bit libs + patchelf for
-#     in-place game updates, tini as PID 1.
+# The image holds everything of ours: the supervisor and web panel (runtime/),
+# the service scripts and catalogues (core/), and mock-k8s compiled from
+# source. Funcom's server is NOT in the image (it is not ours to redistribute):
+# on first start the entrypoint downloads it with SteamCMD into /data and
+# unpacks its images there; later starts only pick up game updates.
 #
-# Published as ghcr.io/deevian/dune-awakening-ptero by
-# .github/workflows/image.yml (on every change here and weekly). To build by hand:
-#   docker build -t ghcr.io/<you>/dune-awakening-ptero:latest docker/
+# Built and published as ghcr.io/deevian/dune-awakening-ptero by
+# .github/workflows/image.yml. By hand, from the repository root:
+#   docker build -f docker/Dockerfile -t dune-awakening .
 
+# ---- mock-k8s: the Kubernetes API stand-in the Funcom Director talks to ----
+FROM golang:1.27.5-bookworm AS mock-k8s
+WORKDIR /src
+COPY core/mock-k8s/go.mod core/mock-k8s/go.sum ./
+RUN go mod download
+COPY core/mock-k8s/ ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/mock-k8s-go ./cmd/mock-k8s
+
+# ---- runtime ----
 FROM debian:bookworm-slim
 
 LABEL org.opencontainers.image.source="https://github.com/Deevian/dune-awakening-ptero"
-LABEL org.opencontainers.image.description="Pelican Wings runtime for Dune: Awakening dedicated server"
+LABEL org.opencontainers.image.description="Dune: Awakening self-hosted server (Docker Compose)"
 LABEL org.opencontainers.image.licenses="MIT"
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LC_ALL=C.UTF-8 \
-    LANG=C.UTF-8
+    LANG=C.UTF-8 \
+    DUNE_BASE_DIR=/data
 
-# Distro-stable packages — pinning them would break every Debian point release
-# and add no real reproducibility (we don't ship deterministic builds anyway).
+# 32-bit libs run SteamCMD natively (/lib/ld-linux.so.2); patchelf re-points
+# Funcom's musl binaries at their own loader after every unpack; Python 3.11
+# runs the supervisor; tini is PID 1.
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-        bash \
-        ca-certificates \
-        coreutils \
-        curl \
-        file \
-        gawk \
-        grep \
-        gzip \
-        iproute2 \
-        jq \
-        lib32gcc-s1 \
-        lib32stdc++6 \
-        openssl \
-        patchelf \
-        procps \
-        python3 \
-        sed \
-        tar \
-        tini \
-        tzdata \
-        util-linux \
+        bash ca-certificates coreutils curl file gawk grep gzip iproute2 jq \
+        lib32gcc-s1 lib32stdc++6 openssl patchelf procps python3 sed tar tini tzdata util-linux \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
 
-# Pelican convention: runtime user is `container` at UID 988 with home at
-# /home/container. Matches ghcr.io/parkervcp/yolks images so other Pelican
-# tooling that hard-codes this UID continues to work.
-RUN useradd --uid 988 --user-group --create-home --home-dir /home/container --shell /bin/bash container
+# The game runs as uid/gid 988; the entrypoint starts as root only to make
+# /data (a bind mount or volume) belong to it, then drops to it.
+RUN groupadd --gid 988 dune \
+ && useradd --uid 988 --gid 988 --home-dir /data --no-create-home --shell /bin/bash dune \
+ # mock-k8s writes the Director's Kubernetes service-account token here.
+ && mkdir -p /var/run/secrets/kubernetes.io/serviceaccount \
+ && chown 988:988 /var/run/secrets/kubernetes.io/serviceaccount
 
-# AMP-compat symlink. CubeCoders' install.sh runs `patchelf --set-interpreter`
-# with absolute install-time paths (e.g. /mnt/server/extracted/postgres/lib/
-# ld-musl-x86_64.so.1). AMP itself uses /mnt/server as both install AND
-# runtime path — paths match, ELFs load. Pelican Wings installs into
-# /mnt/server (via the install container) but mounts the runtime volume at
-# /home/container, so the baked-in interpreter paths point at a directory
-# that doesn't exist at runtime → 'env: <bin>: No such file or directory'
-# from every musl-linked Funcom binary. Symlinking /mnt/server -> /home/
-# container at image build time makes the patchelf'd paths resolve at
-# runtime without re-running patchelf on every container start.
-RUN ln -s /home/container /mnt/server
+COPY core/scripts /opt/dune/scripts
+COPY core/data    /opt/dune/data
+COPY runtime      /opt/dune/runtime
+COPY --from=mock-k8s /out/mock-k8s-go /opt/dune/scripts/mock-k8s-go
+COPY docker/entrypoint.sh /usr/local/bin/dune-entrypoint
+RUN chmod 0755 /usr/local/bin/dune-entrypoint /opt/dune/scripts/*.sh /opt/dune/runtime/dunectl.py \
+ && rm -rf /opt/dune/runtime/tests
 
-# K8s ServiceAccount mount — see header. The Funcom Director's IGWO
-# component reads /var/run/secrets/kubernetes.io/serviceaccount/{token,ca.crt}
-# at the standard path; mock-k8s-go writes them there as the container user.
-#
-# Pelican Wings starts containers with ReadonlyRootfs=true and only mounts
-# /home/container and /tmp as writable. Image-built directories anywhere
-# else are invisible — the runtime can't write to them. The fix is to
-# declare this path as a Docker VOLUME: at container creation Docker mounts
-# an anonymous writable volume here and copies the image's initial content
-# (this empty 0777 dir) into it. The 0777 mode is necessary because Wings
-# may resolve the runtime UID dynamically, and chown'ing in the image is
-# moot once Docker is operating on a fresh anonymous volume.
-RUN mkdir -p /var/run/secrets/kubernetes.io/serviceaccount \
- && chmod 0777 /var/run/secrets/kubernetes.io/serviceaccount
-VOLUME ["/var/run/secrets/kubernetes.io/serviceaccount"]
-
-USER container
-WORKDIR /home/container
+WORKDIR /data
 STOPSIGNAL SIGTERM
-
-# tini as init: forwards signals to the whole process group (-g) so the
-# console.sh trap actually fires across the 10+ background services it
-# orchestrates, and reaps any zombies left behind by setsid'd children.
-ENTRYPOINT ["/usr/bin/tini", "-g", "--"]
-# Pelican Wings passes the egg's startup command as $STARTUP and starts the
-# container with the image's default CMD. The CMD must therefore eval
-# $STARTUP so Wings can actually launch the server. Falls back to a plain
-# shell if STARTUP is unset (useful for SFTP-only / debugging sessions).
-CMD ["/bin/bash", "-c", "exec ${STARTUP:-bash}"]
+# tini -g forwards signals to the whole process group, so the supervisor's
+# orderly shutdown (game servers save first, Postgres last) actually runs.
+ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/usr/local/bin/dune-entrypoint"]
