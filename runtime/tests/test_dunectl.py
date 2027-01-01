@@ -241,6 +241,7 @@ class GameplayTests(unittest.TestCase):
         self.assertEqual(stats["failed"], 0, logs)
         self.assertIn('Bgd.ServerDisplayName="My Srv"', self.read("UserEngine"))
         self.assertIn("MaxConcurrentInstances=5", self.read("ondemand"))
+        self.assertIn("SandwormSubsystem.DelayedRestartSeconds=60.0", self.read("UserEngine"))  # template default
         ug = self.read("UserGame")
         self.assertIn("m_PvpEnabledPartitions=8", ug)
         self.assertIn("SelectionRule=\"HomeDimension\"", ug)

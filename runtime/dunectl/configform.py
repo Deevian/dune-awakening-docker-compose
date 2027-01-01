@@ -117,6 +117,7 @@ def describe(text: str, scripts_dir: str, environ) -> dict:
                          "intro": helps.get((sec, ""), "")})
     schema = config.load_schema(scripts_dir)
     set_here = user.get("gameplay", {}) if isinstance(user.get("gameplay"), dict) else {}
+    ours = base.get("gameplay", {})  # defaults this project sets in the template (e.g. sandworm_start_delay)
     settings = []
     for sid, st in schema.items():
         if sid in config.OWNED_ELSEWHERE or st.get("file") == "ondemand" or st.get("repeated"):
@@ -126,7 +127,8 @@ def describe(text: str, scripts_dir: str, environ) -> dict:
             kind = "choice"
         settings.append({
             "id": sid, "label": st.get("label") or sid, "category": st.get("category") or "Other",
-            "type": kind, "options": st.get("enum") or [], "default": st.get("default", ""),
+            "type": kind, "options": st.get("enum") or [],
+            "default": str(ours[sid]) if sid in ours and not isinstance(ours[sid], (list, dict)) else st.get("default", ""),
             "value": set_here.get(sid), "set": sid in set_here, "range": st.get("range") or "",
             "advanced": bool(st.get("advanced")), "client": st.get("client_gated") == "yes",
         })

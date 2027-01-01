@@ -100,6 +100,21 @@
       "verified": true
     },
     {
+      "id": "sandworm_start_delay",
+      "file": "UserEngine",
+      "section": "ConsoleVariables",
+      "key": "SandwormSubsystem.DelayedRestartSeconds",
+      "type": "float",
+      "quoted": false,
+      "default": "600",
+      "enum": null,
+      "category": "Sandworms",
+      "label": "Sandworms appear this long after a map starts (s)",
+      "client_gated": "no",
+      "advanced": false,
+      "verified": true
+    },
+    {
       "id": "sandworm_invuln_on_exit",
       "env": "DUNE_SANDWORM_INVULN_ON_EXIT",
       "file": "UserEngine",
