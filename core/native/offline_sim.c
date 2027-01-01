@@ -57,7 +57,11 @@ static void say(const char *fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
-    fprintf(stderr, "[offline-sim] %s\n", buf);
+    char ts[32];
+    time_t now = time(NULL);
+    struct tm tmv;
+    strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", gmtime_r(&now, &tmv));
+    fprintf(stderr, "[offline-sim] %s UTC pid %d: %s\n", ts, (int)getpid(), buf);
     fflush(stderr);
 }
 
