@@ -63,8 +63,10 @@ Item and vehicle pictures are not shipped: the panel looks them up on
 
 ## Add-ons
 
-- `core/data/addons/market/*.sql` and `tools/addons/gen-market.mjs`: generated
-  with, and following, Red-Blink/dune-awakening-selfhost-docker
+- `core/data/addons/market/*.sql`, `core/data/addons/market/redblink/*.json`,
+  `core/scripts/market_plan.py` (a Python port of their pricing rules) and
+  `tools/addons/`: generated from, ported from, or copied from
+  Red-Blink/dune-awakening-selfhost-docker
   (https://github.com/Red-Blink/dune-awakening-selfhost-docker), MIT License,
   Copyright (c) 2026 RedBlink. License: `core/data/addons/market/LICENSE`.
 - `core/data/addons/regent/*.sql`: Regent 0.8.1 by MDC54, from

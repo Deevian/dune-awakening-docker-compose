@@ -79,6 +79,10 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(len(problems), 5)
         self.assertTrue(any("Atreides" in p for p in problems))
         self.assertTrue(any("2, 4, 8, 12, 20" in p for p in problems))
+        cfg, problems = validate("")
+        self.assertEqual((cfg["market"]["price_multiplier"], cfg["market"]["buyback_percent"]), (5, 80))
+        _, problems = validate("[market]\nbuyback_percent = 150\nprice_multiplier = 0\n")
+        self.assertEqual(len(problems), 2)  # above 100 would let players buy from the bot and sell straight back
 
     def test_typo_in_key_names_line_and_suggests(self):
         _, problems = validate("[instances]\n\nmax_concurent = 4\n")

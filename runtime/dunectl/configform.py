@@ -37,6 +37,7 @@ LABELS = {
     "notify_health": "Health warnings", "notify_players": "Player join / leave messages",
     "restock_minutes": "Restock every (minutes)", "buyback": "Buy cheap player listings",
     "buyback_minutes": "Buyback every (minutes)", "exchanges": "Exchanges (empty = all)",
+    "price_multiplier": "Price multiplier", "buyback_percent": "Buyback pays up to (% of the bot's price)",
     "side": "Plays for", "rate": "Strength (% of a task per turn)", "turn_minutes": "Turn length (minutes)",
     "win_terms": "May win terms", "only_with_players": "Only while players are online",
 }

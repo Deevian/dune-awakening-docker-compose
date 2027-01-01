@@ -24,7 +24,7 @@ DATA="$BASE/data/addons"
 
 # Desired state (defaults match dune.toml.template).
 : "${ADDON_MARKET:=1}" "${ADDON_RESTOCK_MINUTES:=60}" "${ADDON_BUYBACK:=1}" "${ADDON_BUYBACK_MINUTES:=30}"
-: "${ADDON_EXCHANGES:=}"
+: "${ADDON_EXCHANGES:=}" "${ADDON_PRICE_MULTIPLIER:=5}" "${ADDON_BUYBACK_PERCENT:=80}" "${ADDON_BOOT_ID:=0}"
 : "${ADDON_REGENT:=1}" "${ADDON_REGENT_SIDE:=Both}" "${ADDON_REGENT_RATE:=8}" "${ADDON_REGENT_MINUTES:=15}"
 : "${ADDON_REGENT_WIN:=1}" "${ADDON_REGENT_ONLY_PLAYERS:=1}"
 
@@ -53,6 +53,24 @@ INSERT INTO ptero_addons.market DEFAULT VALUES ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS ptero_addons.log (
   at timestamptz NOT NULL DEFAULT now(), job text NOT NULL, exchange_id bigint, detail text NOT NULL
 );
+-- The market plan, rebuilt from Red-Blink's data at every boot (market_plan.py).
+CREATE TABLE IF NOT EXISTS ptero_addons.market_plan (
+  template_id text NOT NULL, stack_size bigint NOT NULL, item_price bigint NOT NULL, category_mask integer NOT NULL,
+  category_depth smallint NOT NULL, quality_level bigint NOT NULL, seed_kind text NOT NULL,
+  listing_count integer NOT NULL, item_stats text NOT NULL);
+CREATE TABLE IF NOT EXISTS ptero_addons.buy_plan (
+  template_id text NOT NULL, quality_level bigint NOT NULL, max_unit_price bigint NOT NULL,
+  PRIMARY KEY (template_id, quality_level));
+CREATE TABLE IF NOT EXISTS ptero_addons.buy_disabled (template_id text NOT NULL, grade bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS ptero_addons.vendor_caps (template_id text NOT NULL, grade bigint NOT NULL, cap bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS ptero_addons.market_plan_meta (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  multiplier integer NOT NULL DEFAULT 5, buyback_percent integer NOT NULL DEFAULT 80,
+  boot_id text NOT NULL DEFAULT '', source text NOT NULL DEFAULT '', data_sha text NOT NULL DEFAULT '',
+  generated_at text NOT NULL DEFAULT '', game_build text NOT NULL DEFAULT '', caps_ok boolean NOT NULL DEFAULT false,
+  items integer NOT NULL DEFAULT 0, listings integer NOT NULL DEFAULT 0,
+  templates text[] NOT NULL DEFAULT '{}', new_items text[] NOT NULL DEFAULT '{}', loaded_at timestamptz);
+INSERT INTO ptero_addons.market_plan_meta DEFAULT VALUES ON CONFLICT DO NOTHING;
 SQL
 }
 
@@ -81,10 +99,69 @@ run_market_sql() {  # file exchange_id -> result row
     cat "$DATA/market/$1"; } | q -1 -F ' ' -f - | tail -n 1
 }
 
+# The installed game's server revision (e.g. 2207598): Red-Blink's vendor prices
+# are verified per revision, and 1.6 content needs 2194562+.
+game_build() { cut -d- -f1 "$BASE/server/images/battlegroup/version.txt" 2>/dev/null | tr -cd '0-9'; }
+
+plan_sync() {  # [force]  download (at most once per boot) + rebuild + load; rebuild only when settings change
+  local meta boot mult pct bsha how dir line work out new count build
+  int price_multiplier "$ADDON_PRICE_MULTIPLIER" >/dev/null
+  int buyback_percent "$ADDON_BUYBACK_PERCENT" >/dev/null
+  [ "$ADDON_BUYBACK_PERCENT" -ge 1 ] && [ "$ADDON_BUYBACK_PERCENT" -le 100 ] || die "buyback_percent must be 1-100"
+  meta=$(q -F '|' -c "SELECT boot_id, multiplier, buyback_percent, game_build FROM ptero_addons.market_plan_meta")
+  IFS='|' read -r boot mult pct bsha <<< "$meta"
+  build=$(game_build)
+  local cache="$STATE/addons/market-data"
+  # Download at most once per boot (or when asked); otherwise rebuild only if a setting or the game build changed.
+  if [ "${1:-}" = force ] || [ "$boot" != "$ADDON_BOOT_ID" ] || ! plan_ready; then
+    line=$(python3 "$SCRIPTS/market_plan.py" fetch "$cache" "$DATA/market/redblink")
+    IFS=$'\t' read -r dir how sha <<< "$line"
+  elif [ "$mult" != "$ADDON_PRICE_MULTIPLIER" ] || [ "$pct" != "$ADDON_BUYBACK_PERCENT" ] || [ "$bsha" != "$build" ]; then
+    dir="$cache/current"; [ -d "$dir" ] || dir="$DATA/market/redblink"
+    how="settings changed (same data)"; sha=$(q -c "SELECT data_sha FROM ptero_addons.market_plan_meta")
+  else
+    return 0
+  fi
+  work="$RUNTIME/addons-plan"; rm -rf "$work"; mkdir -p "$work"
+  out=$(python3 "$SCRIPTS/market_plan.py" build "$dir" "$work" --build "$build" \
+          --multiplier "$ADDON_PRICE_MULTIPLIER" --percent "$ADDON_BUYBACK_PERCENT") \
+    || { rm -rf "$work"; log "market: the plan did not build — keeping the current one"; return 1; }
+  # One transaction: the market never sees half a plan.
+  q -1 -v meta="$(cat "$work/meta.json")" -v boot="$ADDON_BOOT_ID" -v how="$how" -v sha="$sha" -v build="$build" \
+     -v mult="$ADDON_PRICE_MULTIPLIER" -v pct="$ADDON_BUYBACK_PERCENT" <<SQL
+TRUNCATE ptero_addons.market_plan, ptero_addons.buy_plan, ptero_addons.buy_disabled, ptero_addons.vendor_caps;
+\\copy ptero_addons.market_plan FROM '$work/market_plan.csv' CSV HEADER
+\\copy ptero_addons.buy_plan FROM '$work/buy_plan.csv' CSV HEADER
+\\copy ptero_addons.buy_disabled FROM '$work/buy_disabled.csv' CSV HEADER
+\\copy ptero_addons.vendor_caps FROM '$work/vendor_caps.csv' CSV HEADER
+UPDATE ptero_addons.market_plan_meta m SET
+  new_items = CASE WHEN cardinality(m.templates) = 0 THEN '{}' ELSE ARRAY(
+    SELECT t FROM jsonb_array_elements_text((:'meta')::jsonb -> 'templates') t WHERE NOT t = ANY (m.templates) ORDER BY t) END,
+  templates = ARRAY(SELECT jsonb_array_elements_text((:'meta')::jsonb -> 'templates')),
+  boot_id = :'boot', source = :'how', data_sha = :'sha', game_build = :'build',
+  multiplier = :'mult'::int, buyback_percent = :'pct'::int, caps_ok = ((:'meta')::jsonb ->> 'caps_ok')::boolean,
+  generated_at = (:'meta')::jsonb ->> 'generated_at', items = ((:'meta')::jsonb ->> 'items')::int,
+  listings = ((:'meta')::jsonb ->> 'listings')::int, loaded_at = now();
+SQL
+  rm -rf "$work"
+  new=$(q -c "SELECT cardinality(new_items) FROM ptero_addons.market_plan_meta")
+  log "market: plan from Red-Blink's data ($how): $out"
+  if [ "${new:-0}" -gt 0 ]; then
+    log "market: $new new item(s) since the last plan: $(q -c "SELECT array_to_string(new_items[1:10], ', ') FROM ptero_addons.market_plan_meta")$([ "$new" -gt 10 ] && echo ', ...')"
+  fi
+  logrow plan "" "$how; $out; new items: ${new:-0}"
+  # New prices or items reach the Exchange now, not an interval later.
+  q -c "UPDATE ptero_addons.market SET last_reseed_at = NULL" >/dev/null
+}
+
+plan_ready() { [ "$(q -c "SELECT count(*) > 0 FROM ptero_addons.market_plan")" = t ]; }
+
 market_restock() {  # [exchange_id]
   local ids=${1:-$(exchanges)} id out
   # No Exchange yet: try again next minute, so the first terminal anyone opens gets stocked.
   [ -n "$ids" ] || return 0
+  # Without a plan the reseed would only clear the bot's listings.
+  plan_ready || { log "market: no item plan loaded yet — not restocking"; return 0; }
   for id in $ids; do
     # seed.sql ends with: status exchange access_point owner inventory listings equippable schematic resource multiplier
     out=$(run_market_sql seed.sql "$id" | awk '{print $6" listings ("$7" equippable, "$8" schematics, "$9" resources) at "$10"x"}')
@@ -105,6 +182,12 @@ market_unseed() {  # [exchange_id]
 
 buyback_run() {  # [exchange_id]
   local ids=${1:-$(exchanges)} id probe eligible out
+  # Without verified vendor prices for this game build, buyback could pay more than a
+  # vendor sells for (buy from the vendor, sell to the bot): wait for Red-Blink's data.
+  if [ "$(q -c "SELECT caps_ok FROM ptero_addons.market_plan_meta")" != t ]; then
+    q -c "UPDATE ptero_addons.market SET last_buyback_at = now()" >/dev/null
+    return 0
+  fi
   for id in $ids; do
     # The probe is read-only; only sweep when something qualifies (as Red-Blink does).
     probe=$(run_market_sql buyback-probe.sql "$id")
@@ -224,6 +307,14 @@ SELECT json_build_object(
   'exchanges', (SELECT coalesce(json_agg(e ORDER BY e), '[]') FROM (SELECT DISTINCT exchange_id AS e FROM dune.dune_exchange_accesspoints) x),
   'bot_listings', (SELECT count(*) FROM dune.dune_exchange_orders o JOIN dune.actors a ON a.id = o.owner_id
                    WHERE a.class = 'Revy' AND o.is_npc_order),
+  'plan', (SELECT json_build_object('source', source, 'generated_at', generated_at, 'items', items, 'listings', listings,
+             'caps_ok', caps_ok, 'game_build', game_build, 'loaded_at', loaded_at, 'new_items', new_items,
+             'multiplier', multiplier, 'buyback_percent', buyback_percent) FROM ptero_addons.market_plan_meta),
+  -- Tradeable item types players have listed that the plan does not know: the plan is behind the game.
+  'unknown_listed', (SELECT coalesce(json_agg(DISTINCT o.template_id ORDER BY o.template_id), '[]')
+             FROM dune.dune_exchange_orders o JOIN dune.dune_exchange_sell_orders s ON s.order_id = o.id
+             WHERE NOT coalesce(o.is_npc_order, false) AND o.template_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM ptero_addons.market_plan p WHERE lower(p.template_id) = lower(o.template_id))),
   'regent', :'regent'::json,
   'preview', :'preview'::json,
   'log', (SELECT coalesce(json_agg(json_build_object('at', at, 'job', job, 'exchange', exchange_id, 'detail', left(detail, 300))
@@ -241,7 +332,11 @@ UNION ALL SELECT 'exchanges', CASE WHEN cardinality(exchange_ids) > 0 THEN array
        ELSE 'all (' || (SELECT count(DISTINCT exchange_id) FROM dune.dune_exchange_accesspoints) || ' so far)' END
        FROM ptero_addons.market
 UNION ALL SELECT 'bot listings', (SELECT count(*)::text FROM dune.dune_exchange_orders o JOIN dune.actors a ON a.id = o.owner_id
-       WHERE a.class = 'Revy' AND o.is_npc_order);
+       WHERE a.class = 'Revy' AND o.is_npc_order)
+UNION ALL SELECT 'item plan', items || ' items from Red-Blink''s data (' || source || ')'
+       || coalesce(', loaded ' || to_char(loaded_at, 'YYYY-MM-DD HH24:MI'), '') || ', ' || multiplier || 'x prices'
+       || ', buyback up to ' || buyback_percent || '%' || CASE WHEN caps_ok THEN '' ELSE ' — PAUSED: no verified vendor prices for game build ' || game_build END
+       FROM ptero_addons.market_plan_meta;
 SQL
   if regent_installed; then
     q -F ': ' -c "SELECT 'landsraad bot', CASE WHEN live AND enabled THEN 'on' ELSE 'paused' END || ', for ' || side
@@ -262,6 +357,9 @@ tick() {
   market_reconcile
   # Regent and the market both need live game state: wait for the main map.
   [ "$(q -c "SELECT EXISTS (SELECT FROM dune.farm_state WHERE alive AND ready AND map = 'Survival_1')")" = t ] || return 0
+  if [ "$ADDON_MARKET" = 1 ] || [ "$ADDON_BUYBACK" = 1 ]; then
+    plan_sync || log "market: plan check failed (see above) — the current plan stays"
+  fi
   regent_reconcile || log "regent: could not apply the config (see above)"
   regent_tick || log "regent: turn failed (see above)"
   local due
@@ -280,6 +378,7 @@ Settings → NPC market / Landsraad bot (config/dune.toml). These do things now:
 addons status                    what is running, recent activity
 addons restock [exchange]        restock the bot's listings now
 addons buyback [exchange]        buy cheap player listings now
+addons sync                      fetch Red-Blink's item data now and rebuild the plan
 addons preview                   what the Landsraad bot's next turn would do
 EOF
 }
@@ -291,6 +390,7 @@ case "${1:-help}" in
   status-json) status_json ;;
   restock) market_restock "${2:-}" ;;
   buyback) buyback_run "${2:-}" ;;
+  sync) plan_sync force ;;
   preview)
     regent_installed || die "the Landsraad bot is not installed yet (it installs itself once the server is up)"
     q -F ' | ' -c "SELECT faction, mode, coalesce(house,'-'), reason, current_points || ' + ' || proposed_add || ' / ' || goal

@@ -1,0 +1,56 @@
+# Weekly: does core/scripts/market_plan.py still produce exactly what Red-Blink's
+# own JavaScript produces from their current data, and do the committed market
+# SQL templates still match what their builders generate? The server fetches
+# Red-Blink's data at every boot, so a change in their pricing rules or SQL must
+# be ported here. A failure opens (or updates) an issue labelled "upstream".
+name: Market parity
+
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Red-Blink/dune-awakening-selfhost-docker
+          path: redblink
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compare with Red-Blink
+        id: check
+        run: |
+          set -o pipefail
+          rev=$(git -C redblink rev-parse --short HEAD)
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Price rules (core/scripts/market_plan.py vs Red-Blink $rev)"
+            for build in 2207598 2190000; do tools/addons/parity.sh redblink "$build" 5 80 || echo "FAILED for build $build"; done
+            echo
+            echo "### SQL templates (core/data/addons/market)"
+            cp -r core/data/addons/market /tmp/committed
+            tools/addons/gen-market.sh redblink >/dev/null
+            if git diff --quiet -- core/data/addons/market/*.sql; then echo "ok   templates unchanged"; else echo "FAIL templates differ:"; git diff --stat -- core/data/addons/market/*.sql; fi
+          } 2>&1 | tee report.txt
+          ! grep -qE "^FAIL|FAILED" report.txt
+      - name: Open or update an issue
+        if: failure() && steps.check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create upstream --color 5319e7 --description "Upstream changes to review" 2>/dev/null || true
+          body=$(printf 'Red-Blink %s changed something the market port depends on. Run `tools/addons/parity.sh` and `tools/addons/gen-market.sh` locally, port the change, and commit.\n\n```\n%s\n```\n' "${{ steps.check.outputs.rev }}" "$(cat report.txt)")
+          issue=$(gh issue list --label upstream --state open --search "Market parity" --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then gh issue edit "$issue" --body "$body"; else gh issue create --title "Market parity: Red-Blink changed their rules" --label upstream --body "$body"; fi

@@ -465,7 +465,8 @@
       <div class="player-head">
         <div>
           <h2>NPC market</h2>
-          <p class="muted small-text">The CHOAM broker stocks every Exchange and buys players' cheap listings, by itself.
+          <p class="muted small-text">The CHOAM broker stocks every Exchange and buys players' listings, by itself. Its
+            item list and prices follow Red-Blink's published data, checked at every boot.
             Change what it does in <a href="#" data-goto="config">Settings → NPC market</a>.</p>
         </div>
         <button id="eco-refresh" class="ghost small">Refresh</button>
@@ -474,6 +475,7 @@
       <div class="actions">
         <button class="ghost" data-eco="addons restock">Restock now</button>
         <button class="ghost" data-eco="addons buyback">Run buyback now</button>
+        <button class="ghost" data-eco="addons sync">Check Red-Blink for new items now</button>
       </div>
       <p id="eco-result" class="result" role="status"></p>
     </div>

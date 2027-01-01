@@ -89,12 +89,20 @@ deep_desert_picker_routing = true
 
 # Run the NPC market (off removes the bot's listings).
 enabled = true
+# Item list and prices come from Red-Blink's published data, checked at every
+# boot: items they add (a game update's new gear) are listed automatically.
+# Their prices are written for a multiplier of 5; lower = cheaper market.
+price_multiplier = 5
 # Restock the bot's listings every this many minutes (bought items come back).
 restock_minutes = 60
-# Buy players' listings priced at or below 60% of the bot's price (never above
-# a native vendor's price); the seller is paid through the Exchange as usual.
+# Buy players' listings: any listing priced at or below buyback_percent of the
+# bot's own price for that item (and below a native vendor's price, so vendor
+# goods cannot be resold at a profit) is bought at the player's asking price.
 buyback = true
 buyback_minutes = 30
+# 100 = players can sell at up to the bot's own price; above 100 is refused
+# (buying from the bot and selling straight back would print Solari).
+buyback_percent = 80
 # Exchange ids to stock, e.g. [2, 5]. Empty = every Exchange.
 exchanges = []
 

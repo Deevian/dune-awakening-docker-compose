@@ -62,6 +62,8 @@ BOUNDS = {
     ("advanced", "max_auto_restarts"): (0, 20),
     ("market", "restock_minutes"): (10, 10080),
     ("market", "buyback_minutes"): (10, 1440),
+    ("market", "price_multiplier"): (1, 100),
+    ("market", "buyback_percent"): (1, 100),
     ("landsraad_bot", "turn_minutes"): (1, 1440),
 }
 LANDSRAAD_SIDES = ("Both", "Atreides", "Harkonnen")

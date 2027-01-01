@@ -670,6 +670,9 @@ class Supervisor:
                 "ADDON_MARKET": b(m["enabled"]), "ADDON_RESTOCK_MINUTES": str(m["restock_minutes"]),
                 "ADDON_BUYBACK": b(m["buyback"]), "ADDON_BUYBACK_MINUTES": str(m["buyback_minutes"]),
                 "ADDON_EXCHANGES": ",".join(str(x) for x in m["exchanges"]),
+                "ADDON_PRICE_MULTIPLIER": str(m["price_multiplier"]), "ADDON_BUYBACK_PERCENT": str(m["buyback_percent"]),
+                # Changes at every boot (console restarts included): the market plan is re-checked then.
+                "ADDON_BOOT_ID": str(int(getattr(self, "boot_started", 0) or 0)),
                 "ADDON_REGENT": b(r["enabled"]), "ADDON_REGENT_SIDE": r["side"], "ADDON_REGENT_RATE": str(r["rate"]),
                 "ADDON_REGENT_MINUTES": str(r["turn_minutes"]), "ADDON_REGENT_WIN": b(r["win_terms"]),
                 "ADDON_REGENT_ONLY_PLAYERS": b(r["only_with_players"])}

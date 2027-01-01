@@ -160,12 +160,23 @@ applies `config/dune.toml` once a minute. Change them in the panel's
 what they are doing. The database is backed up before they first touch it.
 
 **NPC market** (ported from [Red-Blink's console](https://github.com/Red-Blink/dune-awakening-selfhost-docker), MIT):
-the in-game CHOAM broker lists ~3,650 items (about 7,400 listings, Blood and Ice
-included) on every Exchange at Red-Blink's prices and restocks every hour.
-**Buyback** buys player listings priced at or below 60% of the bot's price
-(never above a native vendor's price), paying the seller through the Exchange as
-usual. An Exchange exists once a player has opened a terminal; it is stocked
-within a minute of that. Turning the market off removes the bot's listings.
+the in-game CHOAM broker lists every tradeable item (~3,650 item/grade rows,
+about 7,400 listings, Blood and Ice included) on every Exchange and restocks
+every hour. The item list and prices come from **Red-Blink's published data,
+fetched at every boot**: items they add after a game update are listed
+automatically, and the Economy page names them. Only their data files are
+downloaded (never code); their pricing rules are ported to
+`core/scripts/market_plan.py`, checked row for row against their JavaScript by
+`tools/addons/parity.sh` and weekly in CI. If GitHub is unreachable the last
+good copy is used, or the copy bundled in the image.
+
+**Buyback** buys any player listing priced at or below `buyback_percent` (80%)
+of the bot's own price for that item, at the player's asking price, paying the
+seller through the Exchange as usual. It never pays more than a native vendor
+sells the item for (so vendor goods cannot be resold at a profit), and it pauses
+by itself when Red-Blink has no verified vendor prices for your game build.
+An Exchange exists once a player has opened a terminal; it is stocked within a
+minute of that. Turning the market off removes the bot's listings.
 
 **Landsraad bot** ([Regent 0.8.1](https://github.com/coastal-ms/DST-DuneServerTool/pull/1050), Apache-2.0):
 plays the Landsraad for both factions (or one). Every 15 minutes each side adds
@@ -179,15 +190,17 @@ off to leave the winning capture to players).
 |---|---|
 | `[market] enabled`, `restock_minutes` | on, 60 |
 | `[market] buyback`, `buyback_minutes` | on, 30 |
+| `[market] buyback_percent` | 80 (1–100: most the bot pays, as % of its own price) |
+| `[market] price_multiplier` | 5 (the level Red-Blink's prices are written for) |
 | `[market] exchanges` | `[]` = every Exchange |
 | `[landsraad_bot] enabled`, `side` | on, `"Both"` |
 | `[landsraad_bot] rate`, `turn_minutes` | 8 (% per turn: 2, 4, 8, 12, 20), 15 |
 | `[landsraad_bot] win_terms`, `only_with_players` | on, on |
 
 Console: `addons status`, `addons restock`, `addons buyback` (both back up
-first), `addons preview`. The market SQL is generated from a Red-Blink checkout
-by `tools/addons/gen-market.sh` (price multiplier, buyback % and max buys are
-its arguments); the commit it came from is in `core/data/addons/market/SOURCE`.
+first), `addons sync` (check Red-Blink now), `addons preview`. The market SQL
+templates and the bundled fallback data are generated from a Red-Blink checkout
+by `tools/addons/gen-market.sh`; the commit is in `core/data/addons/market/SOURCE`.
 
 ## Credits
 

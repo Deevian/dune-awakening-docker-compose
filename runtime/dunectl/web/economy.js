@@ -26,11 +26,22 @@
     const m = d.market || {};
     const ex = (m.exchanges_configured || []).length ? m.exchanges_configured.join(", ")
       : (d.exchanges.length ? `all (${d.exchanges.join(", ")})` : "none yet — stocked when a player first opens an Exchange terminal");
+    const p = d.plan || {};
+    const paused = m.buyback && p.loaded_at && !p.caps_ok;
     $("eco-market").replaceChildren(
       fact("Market", m.enabled ? `on, restocked every ${m.restock_minutes} min (last ${when(m.last_restock)})` : "off"),
-      fact("Buyback", m.buyback ? `on, every ${m.buyback_minutes} min (last ${when(m.last_buyback)})` : "off"),
+      fact("Buyback", !m.buyback ? "off" : paused
+        ? `paused — Red-Blink has no verified vendor prices for game build ${p.game_build} yet, so it could pay more than vendors sell for`
+        : `on, every ${m.buyback_minutes} min, pays up to ${p.buyback_percent}% of the bot's price (last ${when(m.last_buyback)})`),
       fact("Exchanges", ex),
-      fact("Bot listings", String(d.bot_listings)));
+      fact("Bot listings", String(d.bot_listings)),
+      fact("Item plan", p.loaded_at
+        ? `${p.items} items at ${p.multiplier}x prices — ${p.source}, checked ${when(p.loaded_at)} (Red-Blink data from ${when(p.generated_at)})`
+        : "not loaded yet — fetched from Red-Blink once the server is up"),
+      fact("New items", (p.new_items || []).length ? `${p.new_items.length} at the last check: ${p.new_items.slice(0, 8).join(", ")}${p.new_items.length > 8 ? ", …" : ""}` : "none at the last check"),
+      fact("Not in the plan", (d.unknown_listed || []).length
+        ? `players have listed ${d.unknown_listed.length} item type(s) the bot does not know yet (Red-Blink has not added them): ${d.unknown_listed.slice(0, 8).join(", ")}`
+        : "nothing — every item players list is in the plan"));
 
     const r = d.regent;
     $("eco-regent").replaceChildren(...(r ? [
@@ -52,7 +63,7 @@
     $("eco-result").textContent = "";
     try {
       await api("/api/command", { line: b.dataset.eco });
-      $("eco-result").textContent = "Started (after a database backup) — progress is in the Console tab.";
+      $("eco-result").textContent = "Started — progress is in the Console tab (restock and buyback back up the database first).";
       setTimeout(load, 8000);
     } catch (e) { $("eco-result").textContent = e.message; }
   }));
