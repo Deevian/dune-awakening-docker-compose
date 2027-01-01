@@ -238,7 +238,7 @@ def check_image(sa_dir: str = "/var/run/secrets/kubernetes.io/serviceaccount",
                 isdir=os.path.isdir, writable=lambda p: os.access(p, os.W_OK)) -> Check:
     if not isdir(sa_dir) or not writable(sa_dir):
         return Check("Docker image", FAIL, "this image cannot run the server (no writable service-account folder)",
-                     "use the ghcr.io/deevian/dune-awakening-ptero image")
+                     "use the ghcr.io/deevian/dune-awakening-docker-compose image")
     return Check("Docker image", OK, "compatible")
 
 
@@ -246,7 +246,7 @@ def check_updates(base: str, exists=os.path.exists, which=shutil.which) -> Check
     if exists("/lib/ld-linux.so.2") and which("patchelf"):
         return Check("Game updates", OK, "available")
     return Check("Game updates", WARN, "this image cannot update the game in place",
-                 "use the ghcr.io/deevian/dune-awakening-ptero image")
+                 "use the ghcr.io/deevian/dune-awakening-docker-compose image")
 
 
 def run(base: str, sv: dict, config_problems: list[str], port_problems: list[str],

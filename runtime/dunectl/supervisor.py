@@ -254,7 +254,7 @@ class Supervisor:
     def run(self) -> int:
         signal.signal(signal.SIGTERM, self._on_signal)
         signal.signal(signal.SIGINT, self._on_signal)
-        say(f"dune-awakening-ptero {__version__}")
+        say(f"dune-awakening-docker-compose {__version__}")
         threading.Thread(target=self._stdin_loop, daemon=True, name="console").start()
         # While stopping, every service complains about the ones stopped before it.
         self.follower = Follower(os.path.join(self.base, "logs"),

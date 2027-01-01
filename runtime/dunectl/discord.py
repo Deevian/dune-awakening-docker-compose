@@ -112,7 +112,7 @@ class LiveStatus:
 
     def _request(self, method: str, url: str, body: dict, timeout: int):
         req = urllib.request.Request(url, data=json.dumps(body).encode(), method=method,
-                                     headers={"Content-Type": "application/json", "User-Agent": "dune-awakening-ptero"})
+                                     headers={"Content-Type": "application/json", "User-Agent": "dune-awakening-docker-compose"})
         with self.opener(req, timeout=timeout) as res:
             raw = res.read()
         return json.loads(raw) if raw else {}
@@ -183,7 +183,7 @@ class Notifier:
         for _ in range(attempts):
             req = urllib.request.Request(self.url, data=data, method="POST",
                                          headers={"Content-Type": "application/json",
-                                                  "User-Agent": "dune-awakening-ptero"})
+                                                  "User-Agent": "dune-awakening-docker-compose"})
             try:
                 with self.opener(req, timeout=10):
                     return

@@ -8,7 +8,7 @@
 # on first start the entrypoint downloads it with SteamCMD into /data and
 # unpacks its images there; later starts only pick up game updates.
 #
-# Built and published as ghcr.io/deevian/dune-awakening-ptero by
+# Built and published as ghcr.io/deevian/dune-awakening-docker-compose by
 # .github/workflows/image.yml. By hand, from the repository root:
 #   docker build -f docker/Dockerfile -t dune-awakening .
 
@@ -23,7 +23,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/mock-k8s-go ./cmd/
 # ---- runtime ----
 FROM debian:bookworm-slim
 
-LABEL org.opencontainers.image.source="https://github.com/Deevian/dune-awakening-ptero"
+LABEL org.opencontainers.image.source="https://github.com/Deevian/dune-awakening-docker-compose"
 LABEL org.opencontainers.image.description="Dune: Awakening self-hosted server (Docker Compose)"
 LABEL org.opencontainers.image.licenses="MIT"
 

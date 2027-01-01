@@ -42,7 +42,7 @@ and CubeCoders' AMP template. Upstream changes are tracked in
 ```yaml
 services:
   dune:
-    image: ghcr.io/deevian/dune-awakening-ptero:latest
+    image: ghcr.io/deevian/dune-awakening-docker-compose:latest
     restart: unless-stopped
     stop_grace_period: 120s      # game servers save on exit
     volumes:

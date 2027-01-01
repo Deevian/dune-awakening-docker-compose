@@ -50,7 +50,7 @@ def image_type(data: bytes) -> str | None:
 
 
 def _get(url: str, timeout: int = 15) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "dune-awakening-ptero (self-hosted server panel)"})
+    req = urllib.request.Request(url, headers={"User-Agent": "dune-awakening-docker-compose (self-hosted server panel)"})
     with urllib.request.urlopen(req, timeout=timeout) as res:
         return res.read(MAX_BYTES + 1)
 
