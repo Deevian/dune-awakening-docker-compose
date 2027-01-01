@@ -777,7 +777,7 @@ def run_tick(base, ledger, now=None, cfg=None):
 
 def _main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
-    base = argv[2] if len(argv) > 2 else os.environ.get("DUNE_BASE_DIR", "/home/container")
+    base = argv[2] if len(argv) > 2 else os.environ.get("DUNE_BASE_DIR", "/data")
     if cmd == "status":
         led = SchedulerLedger(ledger_path(base))
         out = {"ok": True, "config": load_config(base), "runs": led.list_runs(20),

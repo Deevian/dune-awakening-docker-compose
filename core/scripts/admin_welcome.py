@@ -297,7 +297,7 @@ def _main(argv):
         print("usage: admin_welcome.py <scan|status|list|retry-failed|scan-loop> [BASE]", file=sys.stderr)
         return 2
     cmd = argv[1]
-    base = argv[2] if len(argv) > 2 else os.environ.get("DUNE_BASE_DIR", "/home/container")
+    base = argv[2] if len(argv) > 2 else os.environ.get("DUNE_BASE_DIR", "/data")
     if cmd == "scan":
         print(json.dumps(run_scan(base)))
         return 0

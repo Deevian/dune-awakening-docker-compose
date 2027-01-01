@@ -5,7 +5,7 @@ the supervisor waits for the fix (restarting cannot repair a bad token or a
 too-small container); WARN is printed and the boot continues.
 
 The things checked are the ones that actually broke real servers: a token that
-does not decode, the wrong public IP advertised, Wings' default 512 thread limit
+does not decode, the wrong public IP advertised, a low container process limit
 (surfaces as a misleading "Out of memory"), a CPU without AVX2, missing game
 files, and a runtime image that cannot run updates.
 """
@@ -74,7 +74,7 @@ def public_ip(timeout: float = 5.0) -> str | None:
 def check_token(token: str, now: float) -> Check:
     if not token:
         return Check("Token", FAIL, "no Self-Host Service Token set",
-                     "paste your token into DUNE_TOKEN on the Startup tab (get one at account.duneawakening.com)")
+                     "set DUNE_TOKEN in the container's environment (get one at account.duneawakening.com)")
     payload = decode_token(token)
     if not payload or not payload.get("HostId"):
         return Check("Token", FAIL, "the token does not decode (no HostId)",
@@ -91,7 +91,7 @@ def check_ip(configured: str, detected: str | None) -> tuple[Check, str]:
     if configured.lower() in ("", "auto"):
         if not detected:
             return (Check("Public IP", FAIL, "could not detect this server's public IP",
-                          "set EXTERNAL_IP on the Startup tab to your public IPv4 address"), "")
+                          "set EXTERNAL_IP in the container's environment to your public IPv4 address"), "")
         return Check("Public IP", OK, f"{detected} (auto-detected)"), detected
     try:
         ip = ipaddress.ip_address(configured)
@@ -116,9 +116,8 @@ def check_threads(read=_read) -> Check:
         limit = int(raw)
     except ValueError:
         return Check("Thread limit", OK, raw)
-    fix = ("on the Wings machine set `container_pid_limit: 4096` under `docker:` in "
-           "/etc/pterodactyl/config.yml, run `systemctl restart wings`, then press Restart in "
-           "Pterodactyl (the console `restart` cannot change this limit)")
+    fix = ("raise the container's process limit: `pids_limit: 4096` (or remove it) in the compose "
+           "file, then `docker compose up -d` (the console `restart` cannot change this limit)")
     # A warning, not a stop: small setups do run under 512 — but once several
     # maps are up, services start dying with a misleading "Out of memory".
     if limit < 1024:
@@ -156,7 +155,7 @@ def memory_limit(read=_read) -> int | None:
     raw = (read("/sys/fs/cgroup/memory.max") or read("/sys/fs/cgroup/memory/memory.limit_in_bytes") or "").strip()
     if raw.isdigit() and int(raw) < 1 << 60:
         return int(raw)
-    # Memory 0 (unlimited) in Pterodactyl: the machine's RAM is the real limit.
+    # No container memory limit: the machine's RAM is the real limit.
     for line in (read("/proc/meminfo") or "").splitlines():
         if line.startswith("MemTotal:") and line.split()[1].isdigit():
             return int(line.split()[1]) * 1024
@@ -170,8 +169,8 @@ def check_budget(servers: int, max_concurrent: int, read=_read) -> Check:
     if limit is None:
         return Check("Map budget", OK, f"{servers} game servers at start (~{need} GiB), memory unlimited")
     have = limit / GiB
-    fix = ("lower Deep Desert / Arrakeen / Harko Copies or remove maps from Always-Running Maps "
-           "(Startup tab), or lower Max Running Maps — or give the server more memory")
+    fix = ("lower the map copies or remove maps from always_warm (Settings → Maps & instances), "
+           "or lower max_concurrent — or give the server more memory")
     if need > have:
         return Check("Map budget", WARN, f"{servers} game servers start with the server (~{need} GiB) "
                      f"but the container has {have:.0f} GiB — it will run out of memory", fix)
@@ -211,7 +210,7 @@ def check_install(base: str, exists=os.path.isdir) -> Check:
                if not exists(os.path.join(base, d))]
     if missing:
         return Check("Game files", FAIL, f"missing {', '.join(missing)}",
-                     "run Reinstall on the server (Settings → Reinstall Server)")
+                     "restart the container: it downloads and unpacks the game as it starts (see its log)")
     return Check("Game files", OK, "installed")
 
 
@@ -239,17 +238,15 @@ def check_image(sa_dir: str = "/var/run/secrets/kubernetes.io/serviceaccount",
                 isdir=os.path.isdir, writable=lambda p: os.access(p, os.W_OK)) -> Check:
     if not isdir(sa_dir) or not writable(sa_dir):
         return Check("Docker image", FAIL, "this image cannot run the server (no writable service-account folder)",
-                     "select this egg's Docker image on the Startup tab")
+                     "use the ghcr.io/deevian/dune-awakening-ptero image")
     return Check("Docker image", OK, "compatible")
 
 
 def check_updates(base: str, exists=os.path.exists, which=shutil.which) -> Check:
-    loader = exists("/lib/ld-linux.so.2") or exists(os.path.join(base, "tools/lib32/ld-linux.so.2"))
-    patchelf = bool(which("patchelf")) or exists(os.path.join(base, "tools/bin/patchelf"))
-    if loader and patchelf:
-        return Check("Game updates", OK, "available without Reinstall")
-    return Check("Game updates", WARN, "this install cannot update in place",
-                 "run Reinstall once — it provides the update tools")
+    if exists("/lib/ld-linux.so.2") and which("patchelf"):
+        return Check("Game updates", OK, "available")
+    return Check("Game updates", WARN, "this image cannot update the game in place",
+                 "use the ghcr.io/deevian/dune-awakening-ptero image")
 
 
 def run(base: str, sv: dict, config_problems: list[str], port_problems: list[str],
@@ -260,7 +257,7 @@ def run(base: str, sv: dict, config_problems: list[str], port_problems: list[str
     if config_problems:
         checks.append(Check("Config", FAIL, f"{len(config_problems)} problem(s) in config/dune.toml:\n      "
                             + "\n      ".join(config_problems),
-                            "fix the lines above in the File Manager, then type `restart`"))
+                            "fix the lines above (panel Settings, or config/dune.toml), then type `restart`"))
     else:
         checks.append(Check("Config", OK, "config/dune.toml is valid"))
     checks.append(check_token(sv["token"], time.time() if now is None else now))

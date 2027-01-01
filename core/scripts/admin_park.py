@@ -87,16 +87,16 @@ def prune(base, valid_ids):
 def _main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "csv":
-        base = argv[2] if len(argv) > 2 else os.environ.get("DUNE_BASE_DIR", "/home/container")
+        base = argv[2] if len(argv) > 2 else os.environ.get("DUNE_BASE_DIR", "/data")
         print(",".join(str(i) for i in sorted(parked_ids(base))))
         return 0
     if cmd == "list":
-        base = argv[2] if len(argv) > 2 else os.environ.get("DUNE_BASE_DIR", "/home/container")
+        base = argv[2] if len(argv) > 2 else os.environ.get("DUNE_BASE_DIR", "/data")
         print(json.dumps({"ok": True, "parked": sorted(parked_ids(base))}))
         return 0
     if cmd in ("park", "unpark", "is-parked") and len(argv) > 2:
         pid = argv[2]
-        base = argv[3] if len(argv) > 3 else os.environ.get("DUNE_BASE_DIR", "/home/container")
+        base = argv[3] if len(argv) > 3 else os.environ.get("DUNE_BASE_DIR", "/data")
         if cmd == "is-parked":
             return 0 if is_parked(base, pid) else 1
         fn = park if cmd == "park" else unpark

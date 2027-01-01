@@ -163,7 +163,7 @@ def materialize(base, pid, shared_dir, dest_dir, display_name=""):
 
 def _main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
-    base = os.environ.get("DUNE_BASE_DIR", "/home/container")
+    base = os.environ.get("DUNE_BASE_DIR", "/data")
     if cmd in ("capable", "get", "set", "clear") and len(argv) > 2 and os.path.isdir(argv[-1]):
         base = argv[-1]
     if cmd == "capable":

@@ -506,7 +506,7 @@ def _main(argv):
               file=sys.stderr)
         return 2
     cmd = argv[1]
-    base = os.environ.get("DUNE_BASE_DIR", "/home/container")
+    base = os.environ.get("DUNE_BASE_DIR", "/data")
     # trailing arg may be BASE
     if len(argv) > 2 and os.path.isdir(argv[-1]):
         base = argv[-1]

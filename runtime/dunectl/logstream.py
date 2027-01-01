@@ -1,4 +1,4 @@
-"""Follow every service log into the Pterodactyl console, readably.
+"""Follow every service log into the console (docker logs and the web panel), readably.
 
 The Director and the game servers write thousands of lines an hour; printing
 them all buried the one line that mattered. Here the core services show
@@ -71,7 +71,7 @@ EXPLAIN = (
      "If only one player is refused, their own game needs updating."),
 )
 # Secrets the game prints in its own command line; never shown in the console
-# (other Pterodactyl subusers can read it, and people paste it when asking for help).
+# (other panel users can read it, and people paste it when asking for help).
 SECRET = re.compile(r"((?:AuthToken|Password|ServiceAuthKey)=)[^\s\"']+|eyJ[\w-]{8,}\.[\w-]+\.[\w-]+")
 
 

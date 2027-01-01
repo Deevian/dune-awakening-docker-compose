@@ -1,6 +1,6 @@
 """config/dune.toml: seed, load, validate, and turn into the core's environment.
 
-One file replaces ~60 Pterodactyl startup variables. The template next to this
+One file replaces dozens of environment variables. The template next to this
 module is both the file seeded on first boot and the source of every default,
 so a key cannot exist in one place and not the other.
 
@@ -27,7 +27,7 @@ APP_IDS = {"live": "4754530", "ptc": "3104830"}
 # Gameplay setting ids the config owns elsewhere — setting them in [gameplay]
 # would fight the other source, so they are refused with a pointer.
 OWNED_ELSEWHERE = {
-    "server_password": "the Startup tab's Server Password",
+    "server_password": "the SERVER_PASSWORD environment variable",
     "server_display_name": "[world] display_name",
     "max_concurrent_instances": "[instances] max_concurrent",
     "auto_stop_duration": "[instances] auto_stop",
@@ -68,8 +68,7 @@ LANDSRAAD_SIDES = ("Both", "Atreides", "Harkonnen")
 LANDSRAAD_RATES = (2, 4, 8, 12, 20)  # the only rates Regent's database constraint accepts
 DURATION_RE = re.compile(r"^\d+[smh]$")
 MAP_RE = re.compile(r"^[A-Za-z0-9_]+$")
-# Startup tab variables that, when not empty, override [instances] in dune.toml
-# (so which maps run can be changed from the panel without the File Manager).
+# Environment variables that, when not empty, override [instances] in dune.toml.
 STARTUP_INSTANCES = {
     "WARM_MAPS": "always_warm",
     "MAX_RUNNING_MAPS": "max_concurrent",
@@ -234,13 +233,13 @@ def validate(user: dict, text: str, schema: dict, ini_normalize) -> tuple[dict, 
 
 
 def apply_startup(cfg: dict, environ) -> tuple[list[str], list[str]]:
-    """Override [instances] with the Startup tab's values. Returns (problems, applied)."""
+    """Override [instances] with environment values. Returns (problems, applied)."""
     inst, problems, applied = cfg["instances"], [], []
     for env, key in STARTUP_INSTANCES.items():
         raw = (environ.get(env) or "").strip()
         if not raw:
             continue
-        where = f"Startup tab {env}"
+        where = f"environment {env}"
         if key == "always_warm":
             maps = [] if raw.lower() == "none" else [m for m in re.split(r"[,\s]+", raw) if m]
             bad = [m for m in maps if not MAP_RE.match(m)]
@@ -263,7 +262,7 @@ def apply_startup(cfg: dict, environ) -> tuple[list[str], list[str]]:
         applied.append(f"{key} = {', '.join(value) or 'none' if isinstance(value, list) else value}")
     dims, slots = dimension_count(cfg), cfg["ports"]["dimension_slots"]
     if applied and dims > slots:
-        problems.append(f"the Startup tab asks for {dims} map copies but [ports] dimension_slots is {slots} "
+        problems.append(f"the environment asks for {dims} map copies but [ports] dimension_slots is {slots} "
                         "— lower the copies or raise dimension_slots (and allocate the ports)")
     return problems, applied
 
@@ -276,7 +275,7 @@ def dimension_count(cfg: dict) -> int:
 
 def load(base: str, scripts_dir: str, environ=None) -> tuple[dict, list[str]]:
     """(config, problems). A syntax error returns the defaults plus the error.
-    With `environ`, the Startup tab's instance variables override the file."""
+    With `environ`, the instance environment variables override the file."""
     cfg, problems = _load_file(base, scripts_dir)
     if environ is not None:
         extra, applied = apply_startup(cfg, environ)
@@ -319,7 +318,7 @@ def save_text(base: str, text: str) -> None:
 
 
 def startup_vars(environ) -> dict:
-    """The few values Pterodactyl's Startup tab owns, cleaned."""
+    """The few values the container environment owns, cleaned."""
     g = lambda k, d="": (environ.get(k) or d).strip()
     branch = g("BRANCH", "live").lower()
     return {

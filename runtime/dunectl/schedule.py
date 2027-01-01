@@ -1,6 +1,6 @@
 """Built-in schedule: restarts at set times, backups every N hours, announcements.
 
-Runs inside the supervisor (no Pterodactyl API key, unlike the old scheduler).
+Runs inside the supervisor.
 Stored in server/state/panel-schedule.json and edited from the web panel. Times
 are the server's local time; the panel shows the server clock next to them.
 """

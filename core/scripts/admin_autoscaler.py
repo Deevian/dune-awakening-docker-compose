@@ -1023,7 +1023,7 @@ def _status(base):
 
 def _main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
-    base = argv[2] if len(argv) > 2 else os.environ.get("DUNE_BASE_DIR", "/home/container")
+    base = argv[2] if len(argv) > 2 else os.environ.get("DUNE_BASE_DIR", "/data")
     if cmd == "status":
         print(json.dumps(_status(base)))
         return 0

@@ -1,30 +1,29 @@
 # ============================================================================
 #  Dune: Awakening server — configuration
 # ============================================================================
-#  Edit this file in Pterodactyl's File Manager, save, then type `restart` in
-#  the console. A typo is reported at boot with its line number; the server
-#  will not start on a broken file, it waits for the fix instead.
+#  Change it on the web panel's Settings page (or edit this file and type
+#  `restart` in the console). A typo is reported with its line number; the
+#  server will not start on a broken file, it waits for the fix instead.
 #
-#  The token, server name, password, region and public IP are NOT here: they
-#  are on the Pterodactyl Startup tab.
+#  The token, server name, passwords, region and public IP are NOT here: they
+#  are the container's environment variables (DUNE_TOKEN, SERVER_NAME, ...).
 #
 #  Every value below is the default. Change only what you need.
 # ============================================================================
 
 [world]
-# Sietch name players see in game. The Startup tab's Sietch Name wins when
-# filled in; empty here and there = the Server Name.
+# Sietch name players see in game. The SIETCH_NAME environment variable wins
+# when set; empty here and there = the Server Name.
 display_name = ""
 # Only when moving an EXISTING world to this server: paste its world name
 # (looks like sh-xxxxxxxx-abcdef). Leave empty for a new world.
 world_name_override = ""
 # Free-form label Funcom sees for your hosting location.
-datacenter_id = "pterodactyl"
+datacenter_id = "self-hosted"
 
 [ports]
-# All ports are counted from this server's PRIMARY allocation. In Pterodactyl,
-# allocate `block_size` consecutive ports starting at the primary one, and
-# forward them on your router. The console prints the exact range at boot.
+# All ports are counted from SERVER_PORT (environment, default 7777). Publish
+# and forward the block the console prints at boot.
 
 block_size = 40
 # UDP game servers: primary .. primary + game_slots - 1
@@ -37,22 +36,23 @@ mq_mgmt_offset = 31     # RabbitMQ management (players connect here)
 panel_offset = 32       # web panel
 
 [instances]
-# The Startup tab's map variables (Always-Running Maps, Max Running Maps, Stop
-# Empty Maps After, Deep Desert / Arrakeen / Harko Copies) override the values
-# below when they are filled in. Clear a variable to use the value here.
+# Every map not listed in always_warm starts when a player travels there and
+# stops when it has been empty for auto_stop — the Deep Desert included. Each
+# running map is a game server using ~5 GB of RAM. (The environment variables
+# WARM_MAPS, MAX_RUNNING_MAPS, IDLE_MAP_STOP and *_COPIES override these.)
 
 # Most game servers running at once (each one uses a lot of RAM).
-max_concurrent = 8
+max_concurrent = 4
 # Stop an empty on-demand map after this long, e.g. "10m", "1h".
 auto_stop = "10m"
 # Maps that are always running.
-always_warm = ["Survival_1", "Overmap", "DeepDesert_1"]
+always_warm = ["Survival_1", "Overmap"]
 # Extra copies ("dimensions") players can pick from. Each one is a full game
 # server (~5 GB of RAM) that runs all the time, and uses one dimension slot
 # from [ports]. 0 = only the main map, and no instance choice in game.
 # Lowering a number removes the extra copies (and anything built in them) at
 # the next restart. The health check says how many fit in your memory.
-deep_desert_dimensions = 1
+deep_desert_dimensions = 0
 arrakeen_dimensions = 0
 harko_dimensions = 0
 fallen_light = false
@@ -123,8 +123,8 @@ only_with_players = true
 # Countdown players see before an `update` or `restart` (minutes) when
 # someone is online. Nobody online = no wait.
 warn_minutes = 10
-# Check Steam for a game update at every start (the Startup tab's
-# Auto Update switch overrides this when set).
+# Check Steam for a game update at every start (the AUTO_UPDATE environment
+# variable overrides this when set).
 check_on_start = true
 
 [backups]
@@ -132,7 +132,7 @@ check_on_start = true
 keep = 7
 
 [discord]
-# The webhook URL is on the Startup tab.
+# The webhook URL is the DISCORD_WEBHOOK environment variable.
 
 # One message in the channel kept up to date every minute: online / offline,
 # players on each map, upcoming restarts. It replaces the separate start,

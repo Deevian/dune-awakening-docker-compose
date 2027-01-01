@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 
-DATA_DIR = Path(os.environ.get("DUNE_BASE_DIR", "/home/container")) / "data" / "admin"
+DATA_DIR = Path(os.environ.get("DUNE_BASE_DIR", "/data")) / "data" / "admin"
 
 
 def load(name: str) -> list[dict]:

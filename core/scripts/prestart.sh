@@ -705,9 +705,9 @@ done
 if [ ! -f "$STATE/ondemand.ini" ]; then
   cat > "$STATE/ondemand.ini" <<'ONDEMAND_SEED'
 ; On-Demand Instancing - consumed by mock-k8s for the dynamic server pool.
-MaxConcurrentInstances=8
+MaxConcurrentInstances=4
 AutomaticStopDuration=10m
-AlwaysWarmMaps=Survival_1,Overmap,DeepDesert_1
+AlwaysWarmMaps=Survival_1,Overmap
 ONDEMAND_SEED
   log "  seeded admin file: ondemand.ini"
 fi

@@ -202,7 +202,7 @@ async function run(line) {
 document.querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click", () => run(b.dataset.cmd)));
 document.querySelectorAll("[data-timed]").forEach((b) => b.addEventListener("click", () => {
   const when = $("countdown").value, reason = $("reason").value.trim();
-  const label = { restart: "Restart the server", update: "Install a game update and restart", upgrade: "Upgrade the server software and restart" }[b.dataset.timed];
+  const label = { restart: "Restart the server", update: "Install a game update and restart" }[b.dataset.timed];
   if (!confirm(`${label}${when === "now" ? " now" : `, with a ${when} countdown if players are on`}?`)) return;
   run(`${b.dataset.timed} ${when === "now" ? "now" : "in " + when}${reason ? " " + reason : ""}`);
 }));

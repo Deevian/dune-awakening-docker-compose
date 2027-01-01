@@ -43,16 +43,16 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertEqual(cfg["instances"]["always_warm"], ["Survival_1", "Overmap"])
         self.assertEqual(cfg["instances"]["deep_desert_dimensions"], 1)
-        self.assertEqual(cfg["instances"]["max_concurrent"], 8)  # empty = keep the file's value
+        self.assertEqual(cfg["instances"]["max_concurrent"], 4)  # empty = keep the file's value
         self.assertEqual(cfg["instances"]["auto_stop"], "30m")
         self.assertEqual(len(applied), 3)
         cfg, _ = validate("")
         problems, _ = config.apply_startup(cfg, {"WARM_MAPS": "none", "DEEP_DESERT_COPIES": "13",
-                                                 "IDLE_MAP_STOP": "soon", "HARKO_COPIES": "5"})
+                                                 "IDLE_MAP_STOP": "soon", "HARKO_COPIES": "6"})
         self.assertEqual(cfg["instances"]["always_warm"], [])
         self.assertTrue(any("DEEP_DESERT_COPIES" in p for p in problems))
         self.assertTrue(any("IDLE_MAP_STOP" in p for p in problems))
-        self.assertTrue(any("dimension_slots" in p for p in problems))  # 1 DD + 5 Harko > 5 slots
+        self.assertTrue(any("dimension_slots" in p for p in problems))  # 6 Harko > 5 slots
         problems, _ = config.apply_startup(validate("")[0], {"WARM_MAPS": "Survival_1;rm"})
         self.assertTrue(problems)
 
@@ -106,7 +106,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_settings_owned_elsewhere_are_refused(self):
         _, problems = validate("[gameplay]\nserver_password = \"x\"\n")
-        self.assertIn("Startup tab", problems[0])
+        self.assertIn("SERVER_PASSWORD", problems[0])
 
     def test_too_many_dimensions_for_the_slots(self):
         _, problems = validate("[instances]\ndeep_desert_dimensions = 6\n")
@@ -142,7 +142,7 @@ class PortTests(unittest.TestCase):
         lay = ports.layout(27000, config.defaults()["ports"], 3)
         self.assertEqual((lay["block_first"], lay["block_last"]), (27000, 27039))
         text = " ".join(ports.describe(lay))
-        self.assertIn("27000-27039", text)
+        self.assertIn("UDP 27000-27027, TCP 27030-27031", text)
         self.assertIn("UDP 27000-27027", text)
 
     def test_internal_port_clash(self):
@@ -167,7 +167,7 @@ class DoctorTests(unittest.TestCase):
     def test_thread_limit(self):
         read = lambda v: (lambda p: v if p.endswith("pids.max") else None)
         self.assertEqual(doctor.check_threads(read("512\n")).status, doctor.WARN)
-        self.assertIn("Restart in Pterodactyl", doctor.check_threads(read("512\n")).fix)
+        self.assertIn("docker compose up -d", doctor.check_threads(read("512\n")).fix)
         self.assertEqual(doctor.check_threads(read("2048\n")).status, doctor.WARN)
         self.assertEqual(doctor.check_threads(read("max\n")).status, doctor.OK)
 
@@ -236,7 +236,7 @@ class GameplayTests(unittest.TestCase):
         stats = gameplay.apply(self.tmp.name, cfg, sv, SCHEMA, admin_ini_merge, lambda m, lv="INFO": logs.append(m))
         self.assertEqual(stats["failed"], 0, logs)
         self.assertIn('Bgd.ServerDisplayName="My Srv"', self.read("UserEngine"))
-        self.assertIn("MaxConcurrentInstances=8", self.read("ondemand"))
+        self.assertIn("MaxConcurrentInstances=4", self.read("ondemand"))
         ug = self.read("UserGame")
         self.assertIn("m_PvpEnabledPartitions=8", ug)
         self.assertIn("SelectionRule=\"HomeDimension\"", ug)
@@ -502,9 +502,10 @@ class DimensionAndBudgetTests(unittest.TestCase):
     def test_plan_parks_copies_above_the_count_and_leaves_sietches(self):
         from dunectl import dims
         cfg = config.defaults()
+        cfg["instances"]["deep_desert_dimensions"] = 1
         rows = dims.parse_rows("partition_id,map,dimension_index\n101,DeepDesert_1,1\n102,DeepDesert_1,2\n"
                                "103,DeepDesert_1,3\n111,SH_Arrakeen,1\n201,Survival_1,1\n")
-        park, unpark = dims.plan(rows, cfg)       # defaults: 1 DD copy, 0 Arrakeen
+        park, unpark = dims.plan(rows, cfg)       # 1 DD copy, 0 Arrakeen
         self.assertEqual(park, {102, 103, 111})
         self.assertEqual(unpark, {101})
         cfg["instances"]["deep_desert_dimensions"] = 3
@@ -522,64 +523,11 @@ class DimensionAndBudgetTests(unittest.TestCase):
         self.assertEqual(doctor.check_budget(6, 8, host).status, doctor.WARN)
 
 
-class UpgradeTests(unittest.TestCase):
-    def tarball(self, files: dict) -> bytes:
-        import io
-        import tarfile
-        buf = io.BytesIO()
-        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-            for name, data in files.items():
-                info = tarfile.TarInfo(name)
-                info.size = len(data)
-                tf.addfile(info, io.BytesIO(data))
-        return buf.getvalue()
-
-    def test_stage_and_swap_keep_the_binary_and_the_previous_copy(self):
-        from dunectl import upgrade
-        with tempfile.TemporaryDirectory() as base:
-            for d, f in (("scripts", "old.sh"), ("runtime", "old.py"), ("data", "old.json"), ("mock-k8s", "a.go")):
-                os.makedirs(os.path.join(base, d))
-                open(os.path.join(base, d, f), "w").write("old")
-            open(os.path.join(base, "scripts", "mock-k8s-go"), "w").write("BINARY")
-            tb = self.tarball({"repo-abc/core/scripts/new.sh": b"new", "repo-abc/runtime/new.py": b"new",
-                               "repo-abc/core/data/new.json": b"{}", "repo-abc/core/mock-k8s/a.go": b"changed"})
-            new = upgrade.stage(base, tb)
-            self.assertTrue(upgrade.mock_k8s_changed(base, new))
-            upgrade.swap(base, new)
-            self.assertTrue(os.path.exists(os.path.join(base, "scripts", "new.sh")))
-            self.assertFalse(os.path.exists(os.path.join(base, "scripts", "old.sh")))
-            self.assertEqual(open(os.path.join(base, "scripts", "mock-k8s-go")).read(), "BINARY")
-            self.assertTrue(os.path.exists(os.path.join(base, ".upgrade", "previous", "runtime", "old.py")))
-
-    def test_rejects_wrong_archive_and_path_traversal(self):
-        from dunectl import upgrade
-        with tempfile.TemporaryDirectory() as base:
-            with self.assertRaises(ValueError):
-                upgrade.stage(base, self.tarball({"repo/README.md": b"x"}))
-            with self.assertRaises(Exception):
-                upgrade.stage(base, self.tarball({"repo/../../evil.sh": b"x"}))
-            self.assertFalse(os.path.exists(os.path.join(os.path.dirname(base), "evil.sh")))
-
-    def test_parse(self):
+class UpgradeCommandTests(unittest.TestCase):
+    def test_upgrade_points_at_the_image(self):
         c = console.parse("upgrade now", 600)
-        self.assertEqual((c.name, c.delay), ("upgrade", 0))
-
-
-class UpgradeOldPythonTests(UpgradeTests):
-    """Debian bookworm's Python 3.11.2 has no extractall(filter=...): the manual check runs."""
-    def setUp(self):
-        import tarfile
-        self._orig = tarfile.TarFile.extractall
-
-        def no_filter(tf, path=".", members=None, *, numeric_owner=False, **kw):
-            if "filter" in kw:
-                raise TypeError("unexpected keyword argument 'filter'")
-            return self._orig(tf, path, members, numeric_owner=numeric_owner, filter="fully_trusted")
-        tarfile.TarFile.extractall = no_filter
-
-    def tearDown(self):
-        import tarfile
-        tarfile.TarFile.extractall = self._orig
+        self.assertEqual(c.name, "error")
+        self.assertIn("docker compose pull", c.text)
 
 
 class FakeApp:

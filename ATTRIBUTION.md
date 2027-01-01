@@ -1,8 +1,9 @@
 # Attribution
 
-This project is new code for Pterodactyl — the supervisor (`runtime/`), the egg
-(`egg/`, `tools/`), configuration, health checks, backups/restore flow and
-Discord alerts — built on a reused low-level core.
+The supervisor (`runtime/`), image (`docker/`), tools, configuration, health
+checks, backups/restore flow and Discord alerts were written for
+ecdemic-afk/dune-awakening-ptero (a Pterodactyl egg, MIT); this fork turned it
+into a Docker Compose image. All of it is built on a reused low-level core.
 
 ## `core/` — reused, MIT
 Everything under `core/` is taken from

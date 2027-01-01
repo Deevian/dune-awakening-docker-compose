@@ -72,7 +72,7 @@ function fieldRow(f) {
     el("div", { className: "set-label" }, el("label", { htmlFor: id, textContent: f.label }),
       f.help ? el("p", { className: "help", textContent: f.help }) : null,
       f.startup_var && f.startup_value ? el("p", { className: "note", textContent:
-        `The Startup tab's ${f.startup_var} is set (${f.startup_value}) and wins over this value.` }) : null),
+        `The ${f.startup_var} environment variable is set (${f.startup_value}) and wins over this value.` }) : null),
     el("div", { className: "set-ctl" }, ctl, reset));
   function mark() {
     const v = current(f.section, f.key, f.value);

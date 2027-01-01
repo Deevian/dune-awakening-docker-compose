@@ -188,8 +188,8 @@ done
 if [ ! -f "$STATE/ondemand.ini" ]; then
   mkdir -p "$STATE" 2>/dev/null || true
   printf '%s\n' '; On-Demand Instancing - consumed by mock-k8s.' \
-    'MaxConcurrentInstances=8' 'AutomaticStopDuration=10m' \
-    'AlwaysWarmMaps=Survival_1,Overmap,DeepDesert_1' > "$STATE/ondemand.ini"
+    'MaxConcurrentInstances=4' 'AutomaticStopDuration=10m' \
+    'AlwaysWarmMaps=Survival_1,Overmap' > "$STATE/ondemand.ini"
   log "  seeded state admin file: ondemand.ini"
 fi
 

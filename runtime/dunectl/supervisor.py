@@ -2,7 +2,7 @@
 
 Boot: config → health checks → (game update) → core boot stages → watch.
 Because this process owns every service, a restart or update is done in place:
-stop everything, start everything — no Pterodactyl API key, no container
+stop everything, start everything — no container
 recreation, and the console keeps its history.
 
 Failure policy (ported from the previous console.sh, which earned it in
@@ -29,7 +29,7 @@ import time
 from . import __version__
 from . import config as configmod
 from . import configform
-from . import console, dims, doctor, gameplay, ports, upgrade
+from . import console, dims, doctor, gameplay, ports
 from .discord import LiveStatus, Notifier, instance_name, status_embed
 from .logstream import Follower
 from .panel import Panel
@@ -117,10 +117,10 @@ class Supervisor:
         reports (console `doctor` while running must not swap the environment
         the running services were started with)."""
         if configmod.seed(self.base):
-            say("Created config/dune.toml with the defaults — edit it in the File Manager anytime.")
+            say("Created config/dune.toml with the defaults — change it on the panel's Settings page anytime.")
         self.cfg, problems = configmod.load(self.base, self.scripts, os.environ)
         for item in self.cfg.pop("_startup_applied", []):
-            say(f"Startup tab: {item}")
+            say(f"environment: {item}")
         self.sv = configmod.startup_vars(os.environ)
         self.discord.switches = self.cfg["discord"]
         port_problems = []
@@ -302,7 +302,7 @@ class Supervisor:
         say(f"WAITING FOR YOU: {why}.", "WARN")
         say("Nothing restarts until it is fixed. After fixing, type `restart` here", "WARN")
         say("(a saved change to config/dune.toml is picked up automatically). For a", "WARN")
-        say("Startup-tab or Wings change, use Pterodactyl's Restart button instead.", "WARN")
+        say("change to the container's environment, recreate it: docker compose up -d", "WARN")
         say("──────────────────────────────────────────────────────────────", "WARN")
         self.discord.send("crash", "Server waiting for an admin", why, "bad")
         cfg_path = configmod.config_path(self.base)
@@ -400,7 +400,7 @@ class Supervisor:
             self._restart_now("operator")
 
     # ---------------------------------------------------------------- actions
-    def _restart_now(self, reason: str, update: bool = False, staged: str = "") -> None:
+    def _restart_now(self, reason: str, update: bool = False) -> None:
         # Non-blocking: a crash noticed while a restart is already running must
         # not queue a second one behind it.
         if not self.action_lock.acquire(blocking=False):
@@ -409,44 +409,10 @@ class Supervisor:
             self.state = "restarting"
             say(f"Restarting ({reason})...")
             self.svc.stop_all()
-            if staged:
-                self._swap_and_reexec(staged)  # does not return on success
             self._boot_until_up(update=update)
         finally:
             self.action_lock.release()
 
-    def _swap_and_reexec(self, staged: str) -> None:
-        try:
-            upgrade.swap(self.base, staged)
-        except OSError as exc:
-            say(f"upgrade could not replace the files ({exc}) — starting the current version", "ERROR")
-            return
-        say("New version installed — starting it.")
-        self.discord.send("update", "Server software upgraded", "", "good")
-        if self.follower:
-            self.follower.stop()
-        sys.stdout.flush()
-        os.execv(sys.executable, [sys.executable, os.path.join(self.base, "runtime", "dunectl.py"), "run"])
-
-    def start_upgrade(self, delay: int, reason: str) -> None:
-        """Download + stage while the server runs; then a normal countdown restart swaps it in."""
-        def work():
-            repo = os.environ.get("SOURCE_REPO", "Deevian/dune-awakening-ptero").strip()
-            ref = os.environ.get("SOURCE_REF", "main").strip()
-            say(f"Downloading {repo}@{ref}...")
-            try:
-                staged = upgrade.stage(self.base, upgrade.download(repo, ref))
-            except Exception as exc:
-                msg = str(exc)
-                if "404" in msg:
-                    msg += " — check Source Repository and Source Version on the Startup tab"
-                say(f"upgrade download failed: {msg}", "ERROR")
-                return
-            if upgrade.mock_k8s_changed(self.base, staged):
-                say("This version also changes the Kubernetes stand-in (mock-k8s); that part only "
-                    "updates with a Reinstall. Everything else upgrades now.", "WARN")
-            say(self.schedule("upgrade", delay, reason, staged=staged))
-        threading.Thread(target=work, daemon=True, name="upgrade").start()
 
     def players_online(self) -> int | None:
         try:
@@ -463,7 +429,7 @@ class Supervisor:
                 total += int(tail)
         return total
 
-    def schedule(self, kind: str, delay: int, reason: str, staged: str = "") -> str:
+    def schedule(self, kind: str, delay: int, reason: str) -> str:
         """Restart/update after an in-game countdown (skipped when nobody is on)."""
         if self.pending:
             return f"a {self.pending[0]} is already pending — type `cancel` first"
@@ -476,10 +442,10 @@ class Supervisor:
                 delay = 0
         self.pending = (kind, time.time() + delay, reason)
         self.cancel_evt.clear()
-        threading.Thread(target=self._countdown, args=(kind, delay, reason, staged), daemon=True).start()
+        threading.Thread(target=self._countdown, args=(kind, delay, reason), daemon=True).start()
         return (f"{kind} in {console.human(delay)}" if delay else f"{kind} now") + (f" — {reason}" if reason else "")
 
-    def _countdown(self, kind: str, delay: int, reason: str, staged: str = "") -> None:
+    def _countdown(self, kind: str, delay: int, reason: str) -> None:
         if delay:
             stype = "Update" if kind == "update" else "Restart"
             self.admin(["shutdown", stype, str(delay), str(max(60, min(300, delay // 5)))], quiet=True)
@@ -491,7 +457,7 @@ class Supervisor:
                 say(f"{kind} cancelled")
                 return
         self.pending = None
-        self._restart_now(reason or kind, update=(kind == "update"), staged=staged)
+        self._restart_now(reason or kind, update=(kind == "update"))
         self.discord.send("update" if kind == "update" else "start",
                           "Update finished" if kind == "update" else "Restart finished",
                           reason or "", "good")
@@ -640,16 +606,12 @@ class Supervisor:
             self.run_doctor()
         elif n == "config":
             _, problems = configmod.load(self.base, self.scripts, os.environ)
-            say("config/dune.toml and the Startup tab are valid." if not problems else
+            say("config/dune.toml and the environment are valid." if not problems else
                 "Configuration problems:\n" + "\n".join(problems), "INFO" if not problems else "WARN")
         elif n == "ports":
             for line in ports.describe(self.layout) if self.layout else ["no port layout (SERVER_PORT missing)"]:
                 say(line)
-        elif n in ("restart", "update", "upgrade"):
-            if n == "upgrade" and self.state == "held":
-                # A newer version may be exactly what fixes the problem.
-                self.start_upgrade(0, cmd.reason)
-                return
+        elif n in ("restart", "update"):
             if self.state == "held":
                 self.cancel_evt.set()
                 say("Trying again...")
@@ -657,10 +619,7 @@ class Supervisor:
             if self.state != "running":
                 say(f"the server is {self.state} — wait for READY, then try again", "WARN")
                 return
-            if n == "upgrade":
-                self.start_upgrade(cmd.delay, cmd.reason)
-            else:
-                say(self.schedule(n, cmd.delay, cmd.reason))
+            say(self.schedule(n, cmd.delay, cmd.reason))
         elif n == "cancel":
             if self.pending:
                 self.cancel_evt.set()
@@ -885,13 +844,8 @@ class Supervisor:
     # ------------------------------------------------------------ web panel
     def _start_panel(self) -> None:
         """Up before the game boots, so a broken config can be fixed from the panel."""
-        if "PANEL_PASSWORD" not in os.environ:
-            say("Web panel: off — this server's egg has no Web Panel Password variable yet. Re-import "
-                "egg/egg-dune-awakening.json (update the existing egg), set the password on the Startup "
-                "tab, then press Restart.", "WARN")
-            return
         if not self.sv["panel_password"]:
-            say("Web panel: off (set Web Panel Password on the Startup tab, then press Restart)")
+            say("Web panel: off (set PANEL_PASSWORD in the container's environment and recreate it)")
             return
         if len(self.sv["panel_password"]) < 10:
             say("Web panel: off — the Web Panel Password must be at least 10 characters", "WARN")
@@ -906,7 +860,7 @@ class Supervisor:
         except OSError as exc:
             say(f"Web panel: could not listen on port {port}: {exc}", "WARN")
             return
-        say(f"Web panel: http://<this server's IP>:{port} (port {port} must be allocated to this server)")
+        say(f"Web panel: http://<this server's IP>:{port} (port {port} must be published by the container)")
 
     def panel_status(self) -> dict:
         now = time.time()
@@ -934,7 +888,7 @@ class Supervisor:
         if cmd.name == "unknown":
             return f"unknown command '{cmd.text}' — type help"
         if cmd.name == "stop":
-            return "use Pterodactyl's Stop button — the panel stops with the server"
+            return "stop the container (docker compose stop) — the panel stops with the server"
         threading.Thread(target=self._panel_run, args=(line,), daemon=True, name="panel-cmd").start()
         return None
 
@@ -1028,7 +982,7 @@ class Supervisor:
 
 
 def main(argv: list[str]) -> int:
-    base = os.environ.get("DUNE_BASE_DIR", "/home/container")
+    base = os.environ.get("DUNE_BASE_DIR", "/data")
     if len(argv) > 1 and argv[1] == "doctor":
         sup = Supervisor(base)
         try:

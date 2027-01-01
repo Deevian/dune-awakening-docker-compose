@@ -1,7 +1,7 @@
 """Console command parsing (pure; the supervisor executes the result).
 
-Commands are typed in Pterodactyl's Console tab or sent by a Pterodactyl
-Schedule ("Send command" task) — e.g. a nightly `restart in 10m Nightly restart`.
+Commands are typed on the web panel's Console page or sent by the panel's
+Schedule page — e.g. a nightly `restart in 10m Nightly restart`.
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import re
 import shlex
 
 HELP = """\
-Commands (type them in this console, or add them to a Pterodactyl Schedule):
+Commands (type them in this console; the panel's Schedule page runs restarts for you):
   status                     what is running, players online, ports
   doctor                     health check with fixes
   players                    list players (online first)
@@ -17,14 +17,11 @@ Commands (type them in this console, or add them to a Pterodactyl Schedule):
   restart [in 10m] [reason]  restart the server (players get a countdown)
   restart now                restart immediately
   update [now]               install a game update, then restart
-  backup                     save the database to backups/ (do this before
-                             a Pterodactyl backup — see the README)
+  backup                     save the database to backups/
   restore                    list database backups
   restore <file> confirm     restore one (the current world is backed up first)
-  upgrade [now]              install the newest version of this server software
-                             (downloads it, then restarts — no Reinstall)
   cancel                     cancel a pending restart or update
-  stop                       stop everything (same as Pterodactyl's Stop)
+  stop                       stop everything (same as stopping the container)
   config                     check config/dune.toml for mistakes
   ports                      which ports to allocate and forward
   logs verbose|quiet         show all service output, or just warnings
@@ -83,7 +80,10 @@ def parse(line: str, default_warn_secs: int) -> Command:
     if cmd == "announce":
         text = line.split(None, 1)[1] if len(words) > 1 else ""
         return Command("announce", text=text) if text else Command("error", text="usage: announce <message>")
-    if cmd in ("restart", "update", "upgrade"):
+    if cmd == "upgrade":
+        return Command("error", text="the server software comes with the Docker image: pull the new image and "
+                                     "recreate the container (docker compose pull && docker compose up -d)")
+    if cmd in ("restart", "update"):
         delay, reason_words = None, args
         if args and args[0].lower() == "now":
             delay, reason_words = 0, args[1:]

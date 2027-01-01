@@ -503,7 +503,7 @@ const INFO = {
     ...(r.problems || []).map((p) => li("bad", "✘", p)))],
   config: (r) => [r.problems.length
     ? el("ul", { className: "list" }, ...r.problems.map((p) => li("bad", "✘", p)))
-    : el("p", { className: "result ok", textContent: "config/dune.toml and the Startup tab settings are valid." })],
+    : el("p", { className: "result ok", textContent: "config/dune.toml and the environment are valid." })],
   players: (r) => {
     if (!r.players.length) return [el("p", { className: "muted", textContent: "No players yet." })];
     const rows = r.players.map((p) => {

@@ -4,7 +4,7 @@ Everything it does goes through the same paths as the console (commands are
 console lines), so the panel and the console can never disagree. Stdlib only:
 the page is static files in web/, the API is JSON.
 
-Security model: one shared password (Startup tab). Plain HTTP, so it is meant
+Security model: one shared password (PANEL_PASSWORD). Plain HTTP, so it is meant
 for the LAN or behind a reverse proxy with HTTPS. Sessions are random tokens in
 an HttpOnly, SameSite=Strict cookie; every state change also needs the X-Dune
 header, which a cross-site form cannot send. Repeated wrong passwords lock that

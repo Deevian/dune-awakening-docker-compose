@@ -17,7 +17,7 @@
 # This script is meant to be run from INSIDE the running Pelican container
 # (which has the mq broker + rabbitmqctl + Erlang on PATH). Typical invocation:
 #
-#   docker exec <container> bash /home/container/scripts/admin-publish.sh broadcast \
+#   docker exec -u 988 <container> bash /data/scripts/admin-publish.sh broadcast \
 #     "Server announcement" "Hello from admin"
 #
 # Subcommands.
@@ -160,7 +160,7 @@ resolve_admin_token() {
     # overrides. Using the same value here is what makes the seabass handler
     # accept the publish (it runs a token check that drops unrecognized
     # tokens silently — looking like 'publish ok but no dispatch').
-    local state_token="${DUNE_BASE_DIR:-/home/container}/server/state/svc-cmd-token"
+    local state_token="${DUNE_BASE_DIR:-/data}/server/state/svc-cmd-token"
     if [ -f "$state_token" ]; then
         # Trim any trailing newline/CR.
         tr -d '\r\n' < "$state_token"
@@ -184,7 +184,7 @@ ADMIN_NODE="${DUNE_ADMIN_NODE:-rabbit-game@localhost}"
 # Locate the rabbitmq binaries inside the Funcom OCI extraction. These paths
 # match start-mq-admin.sh's expectations on the same volume.
 # --------------------------------------------------------------------------
-BASE="${DUNE_BASE_DIR:-/home/container}"
+BASE="${DUNE_BASE_DIR:-/data}"
 MQ_ROOT="$BASE/extracted/mq"
 ERL_ROOT="$MQ_ROOT/opt/erlang/lib/erlang"
 RMQ_SBIN="$MQ_ROOT/opt/rabbitmq/sbin"
