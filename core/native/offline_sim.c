@@ -46,7 +46,7 @@
 #include <unistd.h>
 
 #define GAME_EXE "DuneSandboxServer-Linux-Shipping"
-#define MAX_PATCHES 8
+#define MAX_PATCHES 16
 #define MAX_PATCH_LEN 16
 #ifndef OFFLINE_SIM_FIRST_CONNECT_DELAY
 #define OFFLINE_SIM_FIRST_CONNECT_DELAY 10
@@ -574,5 +574,5 @@ __attribute__((constructor)) static void offline_sim_init(void) {
         struct patch *p = &plan.patches[i];
         if (write_code(bias + p->va, p->repl, p->len)) say("could not remove gate %d (%s)", i, strerror(errno));
     }
-    say("on: %d dedicated-server gates removed, base data kept in ptero_addons.offline_sim", plan.npatches);
+    say("on: %d dedicated-server exits removed, base data kept in ptero_addons.offline_sim", plan.npatches);
 }

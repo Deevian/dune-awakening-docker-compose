@@ -25,15 +25,18 @@ Usage: offline_sim_plan.py BINARY PLAN_OUT     (exit 0 plan written,
 How each piece is found:
   cvar flag   the UTF-16 name dw.SingleplayerOfflineSimEnabled -> the
               `lea rsi` that registers it -> the `lea rdx` passing its bool
-  sim gates   each `cmp byte ptr [rip+flag], 1` (exactly 2) is preceded by
-              `call GetNetMode; cmp eax,1; je` and `... cmp eax,2; jg` (clients)
+  sim gates   each `cmp byte ptr [rip+flag], 1` (exactly 2) is preceded by an
+              inlined IsNetMode(NM_DedicatedServer) - three exits: driver name
+              None, driver name GameNetDriver (both folded to "dedicated" in
+              this server-only build), `call GetNetMode; cmp eax,1` - then the
+              client test (`cmp eax,2; jg`). All three exits are removed.
   sim entry   the function holding the first check (fuel/water + crafting)
   callback    the caller of the sim entry that first stores the fetched
               timestamps into the base (`mov [r12+0xf58]`, `mov [r12+0xf60]`)
               and reads them from the fetch result (+0x50 found, +0x58, +0x60)
   load gate   the callback is stored (lea) by one function W; W's caller is the
-              load handler; its last `call GetNetMode; cmp eax,1; je` before
-              the call to W is the gate
+              load handler; the IsNetMode(NM_DedicatedServer) check before the
+              call to W (same three exits) is the gate
   hook        in the callback, the 8 bytes that load the task and point rdi at its
               error slot right before the "did the fetch fail?" call (the stub
               fails with "not implemented"); offline_sim.so jumps from there to a
@@ -56,7 +59,7 @@ from array import array
 
 CVAR = "dw.SingleplayerOfflineSimEnabled"
 VTABLE_SYM = "_ZTV28FTotemDatabaseInterfacePgsql"
-PLAN_VERSION = 2
+PLAN_VERSION = 3
 
 
 class Shape(Exception):
@@ -188,14 +191,49 @@ LEA_ANY = rb"[\x48\x4c]\x8d[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]"
 
 
 def gate_before(e: Elf, lo: int, hi: int, getnetmode: int | None = None):
-    """Last dedicated-server gate in [lo, hi): (jump va, jump bytes, GetNetMode va)."""
+    """Last dedicated-server gate in [lo, hi): (jump va, jump bytes, GetNetMode va, call va)."""
     base = e.to - e.ta
     found = None
     for m in GATE.finditer(e.d, lo + base, hi + base):
         callee = m.start() - base + 5 + struct.unpack("<i", m.group(1))[0]
         if getnetmode is None or callee == getnetmode:
-            found = (m.start(2) - base, m.group(2), callee)
+            found = (m.start(2) - base, m.group(2), callee, m.start() - base)
     return found
+
+
+def jump_target(va: int, jb: bytes) -> int:
+    if jb[0] == 0x74:
+        return va + 2 + struct.unpack("<b", jb[1:2])[0]
+    return va + 6 + struct.unpack("<i", jb[2:6])[0]
+
+
+def dedicated_check(e: Elf, g) -> list:
+    """All three exits of an inlined IsNetMode(NM_DedicatedServer).
+
+    In this server-only build it compiles to
+        mov r32, [actor+0x1d0]  ...  je EXIT     ; NetDriverName == None          -> "dedicated"
+        ... cmp with FName 0x11a ... je EXIT     ; NetDriverName == GameNetDriver -> "dedicated"
+        call GetNetMode ; cmp eax,1 ; je EXIT    ; any other driver
+    (IsRunningDedicatedServer() is folded to true), so normal actors always take
+    one of the first two. All three jumps must go.
+    """
+    jva, jb, _, call = g
+    exit_ = jump_target(jva, jb)
+    base = e.to - e.ta
+    read = re.compile(rb"\x8b[\x80-\xbf]\x24?\xd0\x01\x00\x00")
+    starts = [m.start() - base for m in read.finditer(e.d, call - 0x50 + base, call + base)]
+    if not starts:
+        raise Shape(f"dedicated-server check at {jva:#x}: no NetDriverName read in front")
+    jumps = []
+    for va in range(starts[-1], jva + 1):
+        b = e.text_bytes(va, 6)
+        if b[0] == 0x74 and jump_target(va, b[:2]) == exit_:
+            jumps.append((va, b[:2]))
+        elif b[:2] == b"\x0f\x84" and jump_target(va, b) == exit_:
+            jumps.append((va, b))
+    if len(jumps) != 3 or jumps[-1][0] != jva:
+        raise Shape(f"dedicated-server check at {jva:#x}: {len(jumps)} exits, expected 3")
+    return jumps
 
 
 def cvar_flag(e: Elf) -> int:
@@ -229,7 +267,7 @@ def plan(e: Elf) -> dict:
         if g[2] != cl_callee or (getnetmode and g[2] != getnetmode):
             raise Shape(f"check at {c:#x}: net-mode tests call different functions")
         getnetmode = g[2]
-        patches.append((g[0], g[1]))
+        patches += dedicated_check(e, g)
 
     # sim entry -> callback -> W -> load handler -> load gate
     entry = e.func(min(checks))[0]
@@ -294,7 +332,7 @@ def plan(e: Elf) -> dict:
     g = gate_before(e, hlo, wcalls[0], getnetmode)
     if not g:
         raise Shape("load handler has no dedicated-server gate")
-    patches.append((g[0], g[1]))
+    patches += dedicated_check(e, g)
 
     # vtable stubs
     vt = e.dynsym(VTABLE_SYM)
@@ -404,7 +442,7 @@ def main(argv: list[str]) -> int:
         fh.write(render(p, build))
     os.replace(tmp, out)
     print(f"offline base sim: plan written for build {build[:12]} "
-          f"({len(p['patches'])} gates, get slot {p['get_slot']:#x}, set slot {p['set_slot']:#x})")
+          f"({len(p['patches'])} jumps removed, get slot {p['get_slot']:#x}, set slot {p['set_slot']:#x})")
     return 0
 
 
